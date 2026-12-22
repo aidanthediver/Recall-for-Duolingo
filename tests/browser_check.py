@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+import errno
 import hashlib
 from io import BytesIO
 import json
@@ -137,11 +138,29 @@ def timeout(*_):
 
 
 @contextmanager
+def temporary_profile():
+    profile = tempfile.TemporaryDirectory()
+    try:
+        yield profile.name
+    finally:
+        # A Chrome helper can finish a last write as the profile is removed.
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                profile.cleanup()
+                break
+            except OSError as error:
+                if error.errno != errno.ENOTEMPTY or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+
+
+@contextmanager
 def browser(installing=False):
     chrome = os.getenv('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     if not chrome:
         raise SystemExit('Install Chrome or Chromium, or set CHROME_BIN')
-    with tempfile.TemporaryDirectory() as profile:
+    with temporary_profile() as profile:
         # Chrome expects the two pipe ends on descriptors 3 and 4.
         command = ['sh', '-c', 'exec "$@" 3<&0 4>&1 </dev/null >/dev/null', 'sh',
                    chrome, '--headless', '--remote-debugging-pipe', '--no-first-run',
@@ -152,13 +171,17 @@ def browser(installing=False):
             command.insert(-1, '--enable-unsafe-extension-debugging')
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
             try:
-                yield connection(process)
+                request = connection(process)
+                yield request
+                request('Browser.close')
+                process.wait(timeout=10)
             finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
 
 
 def install(asset):
