@@ -1,0 +1,717 @@
+// Shared by the content script and the dependency-free Node tests.
+(() => {
+  'use strict';
+
+  // A space is not a reliable word boundary in these scripts. Keep Latin
+  // words intact, even where they occur in a sentence with another script.
+  const compact = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}ー々]/u;
+  const word = /[\p{L}\p{M}\p{N}]/u;
+  const punctuation = /\p{P}/u;
+
+  function normalise(value) {
+    if (typeof value !== 'string') return '';
+    return value.normalize('NFC').replace(/[\u200b\u200e\u200f\ufeff]/gu, '')
+      .trim().replace(/\s+/gu, ' ')
+      .replace(/[’‘ʼ＇]/gu, "'").replace(/[‐‑﹣－]/gu, '-');
+  }
+
+  function lower(text, lang) {
+    try {
+      return text.toLocaleLowerCase(lang || 'en');
+    } catch {
+      return text.toLowerCase();
+    }
+  }
+
+  function tokens(text, relaxed) {
+    const parts = [];
+    let run = '';
+    // Preserve apostrophes and hyphens in contractions, as well as numeric
+    // separators. Otherwise, punctuation may be omitted on the second pass.
+    const chars = Array.from(text);
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (word.test(ch) && !compact.test(ch)) {
+        run += ch;
+        continue;
+      }
+      if (run) parts.push(run);
+      run = '';
+      if (ch === ' ') continue;
+      if (relaxed && punctuation.test(ch) && ch !== "'" && ch !== '-') {
+        if (!/\p{N}/u.test(chars[i - 1]) || !/\p{N}/u.test(chars[i + 1])) continue;
+      }
+      parts.push(ch);
+    }
+    if (run) parts.push(run);
+    return parts;
+  }
+
+  // Preserve distinctions such as German “Sie” and “sie” whenever possible.
+  function* passes(input, labels, lang) {
+    const answer = normalise(input);
+    if (!answer) return;
+    const options = labels.map(normalise);
+    const folded = lower(answer, lang);
+    const foldedOptions = options.map(s => lower(s, lang));
+    for (const relaxed of [false, true]) {
+      yield [tokens(answer, relaxed), options.map(s => tokens(s, relaxed))];
+      yield [tokens(folded, relaxed), foldedOptions.map(s => tokens(s, relaxed))];
+    }
+  }
+
+  function exactChoice(input, labels, lang) {
+    if (!Array.isArray(labels)) return null;
+    for (const [answer, options] of passes(input, labels, lang)) {
+      const target = answer.join(' ');
+      if (!target) return null;
+      const matches = [];
+      options.forEach((parts, i) => { if (parts.join(' ') === target) matches.push(i); });
+      if (matches.length === 1) return matches;
+      if (matches.length) {
+        const literal = matches.filter(i => normalise(labels[i]) === normalise(input));
+        return literal.length === 1 ? literal : null;
+      }
+    }
+    return null;
+  }
+
+  function assemble(answer, options) {
+    if (!answer.length) return null;
+    // Group interchangeable copies, retaining their original button indices.
+    const groups = new Map();
+    options.forEach((parts, i) => {
+      if (!parts.length || parts.length > answer.length) return;
+      const key = parts.join(' ');
+      if (!groups.has(key)) groups.set(key, { parts, indices: [], used: 0 });
+      groups.get(key).indices.push(i);
+    });
+    const byFirst = new Map();
+    for (const group of groups.values()) {
+      const first = group.parts[0];
+      if (!byFirst.has(first)) byFirst.set(first, []);
+      byFirst.get(first).push(group);
+    }
+    for (const bucket of byFirst.values()) bucket.sort((a, b) => b.parts.length - a.parts.length);
+
+    const path = [];
+    // Bound the cost of pathological banks with many overlapping phrases.
+    let budget = 20000;
+    function search(pos) {
+      if (pos === answer.length) return true;
+      for (const group of byFirst.get(answer[pos]) || []) {
+        if (--budget < 0) return false;
+        if (group.used === group.indices.length) continue;
+        if (!group.parts.every((part, j) => part === answer[pos + j])) continue;
+        path.push(group.indices[group.used++]);
+        if (search(pos + group.parts.length)) return true;
+        group.used--;
+        path.pop();
+      }
+      return false;
+    }
+    return search(0) ? path : null;
+  }
+
+  function exactBank(input, labels, lang) {
+    if (!Array.isArray(labels) || labels.length > 256) return null;
+    for (const [answer, options] of passes(input, labels, lang)) {
+      const result = assemble(answer, options);
+      if (result) return result;
+    }
+    return null;
+  }
+
+  // Expand and join English auxiliaries in both directions. Retain the
+  // apostrophe on names and possessives, and never drop a negative.
+  const forms = new Map();
+  function pair(a, b) {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      if (!forms.has(from)) forms.set(from, []);
+      forms.get(from).push(to);
+    }
+  }
+  pair("i'm", 'i am');
+  pair("let's", 'let us');
+  for (const [suffix, verb, subjects] of [
+    ['re', 'are', 'we you they there what where who how'],
+    ['ve', 'have', 'i you we they should could would might must'],
+    ['ll', 'will', 'i you he she it we they there that'],
+    ['s', 'is', 'he she it there here that what where who how when why'],
+    ['s', 'has', 'he she it there that what where who how'],
+    ['d', 'would', 'i you he she it we they'],
+    ['d', 'had', 'i you he she it we they']
+  ]) {
+    for (const subject of subjects.split(' ')) pair(subject + "'" + suffix, subject + ' ' + verb);
+  }
+  for (const verb of 'is are was were do does did have has had could would should must might need'.split(' ')) {
+    pair(verb + "n't", verb + ' not');
+  }
+  pair("won't", 'will not');
+  pair("can't", 'can not');
+  pair("can't", 'cannot');
+  pair('cannot', 'can not');
+
+  // Some shortened forms have two readings. A spare auxiliary in the
+  // bank is not evidence of intent. Avoid unresolved participles.
+  function compatible(short, long, next) {
+    if (short === "let's" || !/'[sd]$/.test(short)) return true;
+    if (!next) return false;
+    const perfect = /^(?:been|got|had|eaten|seen|taken|written|bought|found|gone|lived|studied|worked)$/;
+    if (short.endsWith("'s")) {
+      if (/^(?:done|gone|left|read|already|just|never|made|lost|broken|known|set|put|cut|run|come|won|given|said)$/.test(next)) return false;
+      if (perfect.test(next)) return long.endsWith(' has');
+      if (/ed$/.test(next) && !/^(?:tired|excited|interested|worried|bored|surprised)$/.test(next)) return false;
+      return long.endsWith(' is');
+    }
+    if (/^(?:read|put|cut|set|let|run|come|hit|cost|hurt|shut|left)$/.test(next)) return false;
+    return long.endsWith(' had') === (perfect.test(next) || /(?:ed|en)$/.test(next) || next === 'better');
+  }
+
+  // These nouns also have a plural without a suffix. A bare form can be
+  // singular, so only add the suffix when the surrounding phrase is plural.
+  const optionalPlural = new Set(['grapefruit', 'kiwifruit', 'shrimp']);
+
+  function pluralVariant(words, i) {
+    const raw = words[i][0];
+    const base = raw.toLowerCase().replace(/s$/, '');
+    if (!optionalPlural.has(base)) return null;
+    const before = words[i - 1]?.[0].toLowerCase() || '';
+    const after = words[i + 1]?.[0].toLowerCase() || '';
+    if (/^(?:a|an|one|1|this|that|each|every|single)$/.test(before) ||
+        /^(?:is|was|has|does)$/.test(after)) return null;
+    if (raw.length > base.length) return raw.slice(0, -1);
+    const plural = /^(?:these|those|many|several|both|few|two|three|four|five|six|seven|eight|nine|ten|[2-9]|[1-9]\d+)$/.test(before) ||
+      /^(?:are|were)$/.test(after) ||
+      (/^(?:or|and)$/.test(before) && /[^s]s$/i.test(words[i - 2]?.[0] || ''));
+    return plural ? raw + 's' : null;
+  }
+
+  function* variants(text) {
+    const words = [...text.matchAll(/[\p{L}\p{M}\p{N}'-]+/gu)];
+    for (let i = 0; i < words.length; i++) {
+      const { index, 0: raw } = words[i];
+      const word = raw.toLowerCase();
+      const variant = pluralVariant(words, i);
+      if (variant) yield text.slice(0, index) + variant + text.slice(index + raw.length);
+      if (!index && /^(?:oh|ah)$/.test(word) && words.length >= 3 &&
+          /^[,!.…\s]+$/u.test(text.slice(raw.length, words[1].index))) {
+        const replacement = word === 'oh' ? 'ah' : 'oh';
+        yield (/^[A-Z]/.test(raw) ? replacement[0].toUpperCase() + 'h' : replacement) + text.slice(raw.length);
+      }
+      for (const n of [1, 2]) {
+        if (n === 2 && words[i + 1]?.index !== index + raw.length + 1) continue;
+        const last = words[i + n - 1];
+        const end = last.index + last[0].length;
+        const from = text.slice(index, end).toLowerCase();
+        for (let to of forms.get(from) || []) {
+          const [short, long] = from.includes("'") ? [from, to] : [to, from];
+          if (!compatible(short, long, words[i + n]?.[0].toLowerCase())) continue;
+          if (/^[A-Z]/.test(raw)) to = to[0].toUpperCase() + to.slice(1);
+          yield text.slice(0, index) + to + text.slice(end);
+        }
+      }
+    }
+  }
+
+  // Match an isolated noun phrase, optionally followed by a short confirmation
+  // or polite ending. The bank must supply everything after the article.
+  const quantity = /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|half|quarter|pair|double|single|only|exactly|more|less|each|another|other|none|neither|no|not|never)\b|\p{N}/iu;
+  const nonNoun = /^(?:a|an|the|one|any|some|all|both|of|and|or|by|in|to|for|from|with|at|on|i|you|he|she|it|we|they|this|that|there|first|second|third|minute|hour|day|week|month|year|time|metre|kilometre|litre|gram|kilogram|mile|pound)$/i;
+  function articleMatch(text, labels, lang) {
+    const phrase = /^(one|an?) ([\p{L}\p{M}]+)((?:(?: ?, ?| )(?:right|correct|ok(?:ay)?|please|thanks|thank you))?[.!?…]*)$/iu.exec(text);
+    if (!phrase || quantity.test(text) || quantity.test(labels.join(' '))) return null;
+    const [, article, noun, end] = phrase;
+    if (nonNoun.test(noun) || /[^s]s$/i.test(noun)) return null;
+    let result = null;
+    for (const replacement of ['a', 'an', 'one']) {
+      if (replacement === article.toLowerCase()) continue;
+      const wording = replacement + ' ' + noun + end;
+      const indices = exactBank(wording, labels, lang);
+      if (!indices) continue;
+      if (result) return null;
+      result = { wording, indices };
+    }
+    return result;
+  }
+
+  // Try the smallest number of changes first. Require a complete match,
+  // using only available tiles. Bound combinations for long answers.
+  function equivalent(input, labels, lang, exact) {
+    if ((lang && !/^en(?:-[a-z\d]{1,8})*$/i.test(lang)) || typeof input !== 'string' ||
+        input.length > 500 || !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+        labels.some(v => typeof v !== 'string') || labels.join(' ').length > 2500) return null;
+    const draft = normalise(input);
+    const tidy = draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
+      .replace(/([a-z])\s*'\s*(m|ll|d|re|s|ve|t)\b/gi, "$1'$2");
+    const seen = new Set([tidy]);
+    let level = [tidy];
+    if (tidy !== draft) {
+      const indices = exact(tidy, labels, lang);
+      if (indices) return { wording: tidy, indices };
+    }
+    if (exact === exactBank) {
+      const article = articleMatch(tidy, labels, lang);
+      if (article) return article;
+    }
+    for (let depth = 0; depth < 4 && level.length; depth++) {
+      let result = null;
+      const next = [];
+      for (const value of level) {
+        for (const wording of variants(value)) {
+          if (seen.has(wording)) continue;
+          if (seen.size >= 32) return null;
+          seen.add(wording);
+          next.push(wording);
+          const indices = exact(wording, labels, lang);
+          if (!indices) continue;
+          if (result && result.indices.join() !== indices.join()) return null;
+          result = { wording, indices };
+        }
+      }
+      if (result) return result;
+      level = next;
+    }
+    return null;
+  }
+
+  function matchBank(input, labels, lang) {
+    return exactBank(input, labels, lang) || equivalent(input, labels, lang, exactBank)?.indices || null;
+  }
+
+  function matchChoice(input, labels, lang) {
+    return exactChoice(input, labels, lang) || equivalent(input, labels, lang, exactChoice)?.indices || null;
+  }
+
+  // A location adjunct is distinct from a verb's object. For example,
+  // looking in a box and looking at a box are different actions.
+  const locationPredicate = /^(?:study|studies|studied|studying|work|live|stay|meet|play|learn|eat|wait|train|practise|practice|sleep|sit|teach|read|volunteer|shop|dance|sing|am|is|are|was|were|met|taught|ate|sat|slept)(?:s|ed|ing)?$/i;
+
+  // Only change grammatical form. Never fill a content word from the bank.
+  function* grammarEdits(text, vocabulary) {
+    const words = [...text.matchAll(/[\p{L}\p{M}\p{N}'-]+/gu)];
+    for (let i = 0; i < words.length; i++) {
+      const [raw] = words[i];
+      const { index } = words[i];
+      const word = raw.toLowerCase();
+      const next = words[i + 1]?.[0].toLowerCase();
+      const adjacent = words[i + 1]?.index === index + raw.length + 1 && text[index + raw.length] === ' ';
+      let replacement;
+      // A preposition must introduce a noun phrase, with context on both sides.
+      if ((word === 'in' || word === 'at') && i >= 2 && adjacent && words[i + 2] &&
+          words.slice(0, i).some(([w]) => locationPredicate.test(w)) &&
+          words[i + 2].index === words[i + 1].index + next.length + 1 &&
+          /^(?:a|an|the|my|your|his|her|our|their|this|that)$/.test(next)) {
+        replacement = word === 'in' ? 'at' : 'in';
+        if (!vocabulary.has(replacement)) continue;
+      } else continue;
+      if (/^[A-Z]/.test(raw)) replacement = replacement[0].toUpperCase() + replacement.slice(1);
+      yield text.slice(0, index) + replacement + text.slice(index + raw.length);
+    }
+  }
+
+  // A question can use declarative word order in speech. Only add or remove
+  // present-tense "do" where the subject and verb can both stay unchanged.
+  function questionForm(text, vocabulary) {
+    const match = /^(do )?(i|you|we|they) ([a-z]+)(?= |[?!.]?$)/i.exec(text);
+    if (!match || !!match[1] === vocabulary.has('do')) return null;
+    const verb = match[3].toLowerCase();
+    if (/^(?:am|are|is|was|were|be|been|do|did|does|have|had|can|could|may|might|must|shall|should|will|would|not|never)$/.test(verb) ||
+        /^(?:ate|bought|brought|came|drank|felt|found|gave|got|knew|left|made|met|ran|said|saw|sent|spoke|took|went|wrote)$/.test(verb) ||
+        (/(?:ed|ing|s)$/.test(verb) && !/^(?:need|feed|breed|bleed|speed|succeed|proceed|exceed)$/.test(verb))) return null;
+    const subject = match[2].toLowerCase();
+    const first = subject === 'i' ? 'I' : subject;
+    const start = match[1] ? first[0].toUpperCase() + first.slice(1) : 'Do ' + first;
+    return (start + text.slice((match[1] || '').length + subject.length)).replace(/[.!?]?$/, '?');
+  }
+
+  function suggestBank(input, labels, lang, question = false) {
+    if ((lang && !/^en(?:-[a-z\d]{1,8})*$/i.test(lang)) || typeof input !== 'string' || input.length > 500 ||
+        !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+        labels.some(v => typeof v !== 'string' || v.length > 500 || !v.trim())) return null;
+    const text = normalise(input);
+    const bank = labels.join(' ');
+    if (!text || bank.length > 2500) return null;
+    const vocabulary = new Set(normalise(bank).toLowerCase().match(/[\p{L}\p{M}\p{N}'-]+/gu));
+    const interrogative = question || text.endsWith('?') ? questionForm(text, vocabulary) : null;
+    // Prefer the full question when "do" would otherwise be left unused.
+    if (interrogative && matchBank(interrogative, labels, lang)) return interrogative;
+    if (exactBank(text, labels, lang)) return null;
+    const alternative = equivalent(text, labels, lang, exactBank);
+    if (alternative) return alternative.wording;
+    let budget = 12;
+    for (const form of interrogative ? [interrogative, text] : [text]) {
+      let suggestion = null;
+      for (const edit of grammarEdits(form, vocabulary)) {
+        if (--budget < 0) return null;
+        if (!matchBank(edit, labels, lang)) continue;
+        if (suggestion && suggestion !== edit) return null;
+        suggestion = edit;
+      }
+      if (suggestion) return suggestion;
+    }
+    return null;
+  }
+
+  // Number is a correction, not an equivalence. Single words lack syntactic
+  // context, so keep a small count-noun vocabulary to avoid conjugating verbs.
+  const englishNouns = new Set((
+    'apple orange banana lemon mandarin pear cherry strawberry berry peach grape tomato potato cucumber carrot ' +
+    'onion vegetable sandwich egg biscuit cookie cake pizza burger bottle cup glass plate spoon fork ' +
+    'cat dog rabbit bird cow horse animal elephant lion tiger duck bear monkey chicken turtle butterfly ' +
+    'boy girl baby friend mother father brother sister uncle aunt son daughter parent student teacher doctor ' +
+    'family name class lesson school day week month year hour minute word letter sentence question answer ' +
+    'library book pen pencil desk bag box key watch toy shoe shirt dress hat jacket car bus train bicycle boat ' +
+    'city country village street house room kitchen table chair window door garden tree flower shop market ' +
+    'restaurant hotel museum beach church park colour color language picture photo game computer phone'
+  ).split(' '));
+  const englishIrregular = new Map(Object.entries({
+    child: 'children', person: 'people', man: 'men', woman: 'women', mouse: 'mice', goose: 'geese',
+    tooth: 'teeth', foot: 'feet', knife: 'knives', wife: 'wives', life: 'lives', leaf: 'leaves',
+    wolf: 'wolves', shelf: 'shelves', tomato: 'tomatoes', potato: 'potatoes', hero: 'heroes'
+  }));
+  const irregularPlurals = new Set(englishIrregular.values());
+  const italianNouns = new Set((
+    'mela pera banana fragola patata carota cipolla verdura pizza tazza bottiglia forchetta cucchiaio finestra porta biblioteca ' +
+    'casa scuola ragazza bambina donna sorella famiglia amica sedia lezione chiave madre notte frase stazione ' +
+    'pomodoro pompelmo mandarino cetriolo limone panino piatto bicchiere figlio fratello padre ragazzo bambino ' +
+    'gatto cane cavallo uccello animale libro tavolo albero fiore mercato negozio ristorante treno giorno anno ' +
+    'studente insegnante dottore amico giardino penna quaderno parola domanda risposta macchina'
+  ).split(' '));
+  const italianIrregular = new Map(Object.entries({
+    uomo: 'uomini', uovo: 'uova', arancia: 'arance', amica: 'amiche', mano: 'mani'
+  }));
+
+  function pluralOf(noun, italian, determiner) {
+    if (italian) {
+      if (italianIrregular.has(noun)) return italianIrregular.get(noun);
+      if (!italianNouns.has(noun)) return null;
+      return noun.endsWith('a') ? noun.slice(0, -1) + 'e' : noun.replace(/(?:io|[oe])$/, 'i');
+    }
+    if (englishIrregular.has(noun)) return englishIrregular.get(noun);
+    if (!englishNouns.has(noun)) {
+      // A determiner gives stronger evidence than a bare suffix alone.
+      if (!determiner || !/^[a-z]{4,30}$/.test(noun) || optionalPlural.has(noun) || irregularPlurals.has(noun) ||
+          /(?:s|ing|ed|en|f|fe|o)$/.test(noun) || /^(?:fish|deer|sheep|rice|milk|water|bread|fruit|good|best|most|least)$/.test(noun)) return null;
+    }
+    if (/[^aeiou]y$/.test(noun)) return noun.slice(0, -1) + 'ies';
+    return noun + (/(?:[sxz]|ch|sh)$/.test(noun) ? 'es' : 's');
+  }
+
+  // A final “s” alone is unreliable (news, glass). Reuse the count nouns
+  // and their irregular forms, and change only the existential verb.
+  const plurals = new Set([...englishNouns].map(noun => pluralOf(noun, false, false)));
+  for (const plural of irregularPlurals) plurals.add(plural);
+  const replies = ['sure', 'certainly', 'of course'];
+  const pluralStart = /^(?:the|some|many|several|few|both|two|three|four|five|six|seven|eight|nine|ten|[2-9]|[1-9]\d+) /i;
+
+  function needsPluralVerb(body) {
+    if (!/^there(?:'s| is) /i.test(body)) return false;
+    const subject = body.replace(/^there(?:'s| is) /i, '').replace(pluralStart, '');
+    const noun = /^([a-z]+)(?=[.!…]*$| (?:here|there|now|in|at|on|for|and|or)\b)/i.exec(subject);
+    return !!noun && plurals.has(noun[1].toLowerCase());
+  }
+
+  function phraseMatch(input, labels, lang) {
+    if (!/^en(?:-[a-z\d]{1,8})*$/i.test(lang || '') || typeof input !== 'string' || input.length > 500 ||
+        !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+        labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
+    const text = normalise(input);
+    // Without a comma, require a clear subject. “Sure enough” and “sure
+    // of it” are not replies that can be replaced by “of course”.
+    const opening = /^(sure|certainly|of course)(?:([,!] ?| )(.+)|[.!…]*)$/i.exec(text);
+    const body = opening ? opening[3] || '' : text;
+    if (opening && /^(?:not|never|of|about|enough|thing|to)\b/i.test(body)) return null;
+    if (opening?.[2] === ' ' && !pluralStart.test(body) &&
+        !/^(?:there|i|you|he|she|it|we|they|this|that)\b/i.test(body)) return null;
+
+    const agreement = needsPluralVerb(body);
+    if (!opening && !agreement) return null;
+    const rest = agreement ? body.replace(/^there(?:'s| is)/i, 'there are') : body;
+    const prefix = opening?.[1].toLowerCase();
+    const indices = matchBank(prefix ? prefix + ' ' + rest : rest, labels, lang);
+    if (indices) return agreement ? { indices, agreement } : null;
+    if (!prefix) return null;
+    let result = null;
+    for (const reply of replies) {
+      if (reply === prefix) continue;
+      const alternative = matchBank(reply + ' ' + rest, labels, lang);
+      if (!alternative) continue;
+      if (result) return null;
+      result = { indices: alternative, agreement };
+    }
+    return result;
+  }
+
+  function numberMatch(input, labels, lang, bank) {
+    if (!/^(?:en|it)(?:-[a-z\d]{1,8})*$/i.test(lang || '') ||
+        typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 || labels.some(v => typeof v !== 'string' || !v.trim() || v.length > 500) ||
+        labels.join(' ').length > 2500) return null;
+    const text = normalise(input);
+    const italian = /^it\b/i.test(lang);
+    const counted = italian
+      ? /\p{N}|\b(?:uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|molti|molte|non)\b/iu.test(text)
+      : quantity.test(text) || /\b(?:one|many|several|all|both|few|much|some|any)\b/i.test(text);
+    if (!text || counted) return null;
+    // A tied choice is not permission to switch to the opposite number.
+    if (bank ? exactBank(text, labels, lang) : labels.some(v => exactChoice(text, [v], lang))) return null;
+    const exact = bank ? exactBank : exactChoice;
+    const pattern = /[\p{L}\p{M}\p{N}'-]+/gu;
+    const words = [...text.matchAll(pattern)];
+    const options = new Set(normalise(labels.join(' ')).match(pattern) || []);
+    let result = null;
+    let budget = 12;
+    for (let i = 0; i < words.length; i++) {
+      const { index, 0: from } = words[i];
+      const before = words[i - 1]?.[0].toLowerCase() || '';
+      const after = words[i + 1]?.[0].toLowerCase() || '';
+      const determiner = /^(?:the|my|our|your|his|her|their|its|a|an|this|that|these|those)$/.test(before);
+      if (italian) {
+        if (before && !/^(?:il|lo|la|i|gli|le|un|una|uno|di|con|e|o|ho|hai|voglio|compro|mangio)$/.test(before)) continue;
+        if (after && !/^(?:e|o|qui|lì|per|in|con|di)$/.test(after)) continue;
+      } else {
+        if (before && !determiner && !/^(?:and|or|of|with|need|want|have|like|buy|eat|see|prefer|love)$/.test(before)) continue;
+        if (after && !/^(?:and|or|please|here|there|today|now|for|in|at|on|with|of)$/.test(after)) continue;
+      }
+      const word = from.toLowerCase();
+      const plural = pluralOf(word, italian, determiner);
+      for (const to of options) {
+        const target = to.toLowerCase();
+        const fromPlural = pluralOf(target, italian, determiner) === word;
+        if (word === target || (!fromPlural && plural !== target)) continue;
+        const singularOnly = italian ? /^(?:il|lo|la|un|una|uno)$/ : /^(?:a|an|this|that)$/;
+        const pluralOnly = italian ? /^(?:i|gli|le)$/ : /^(?:these|those)$/;
+        if ((fromPlural ? pluralOnly : singularOnly).test(before)) continue;
+        if (--budget < 0) return null;
+        const candidate = text.slice(0, index) + to + text.slice(index + from.length);
+        const indices = exact(candidate, labels, lang);
+        if (!indices) continue;
+        if (!bank && labels.filter(v => exactChoice(candidate, [v], lang)).length !== 1) return null;
+        if (result) return null;
+        result = { indices, from, to, fromPlural };
+      }
+    }
+    return result;
+  }
+
+  const italianForms = new Set([...italianNouns, ...italianIrregular.keys()]
+    .flatMap(noun => [noun, pluralOf(noun, true, false)]));
+
+  // Duplicated keystrokes at word boundaries and triple letters are strong
+  // signals. Internal doubles and swaps can form real words (dessert/desert,
+  // quiet/quite), so only try those edits for recognised nouns.
+  function typoMatch(input, labels, lang, bank) {
+    if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 || labels.some(v => typeof v !== 'string' || !v.trim()) ||
+        labels.join(' ').length > 2500) return null;
+    const text = normalise(input);
+    const pattern = /[\p{L}\p{M}\p{N}'-]+/gu;
+    const choices = new Set(lower(normalise(labels.join(' ')), lang).match(pattern));
+    const missing = [...text.matchAll(pattern)].filter(([w]) => !choices.has(lower(w, lang)));
+    if (missing.length !== 1) return null;
+    const { index, 0: from } = missing[0];
+    const word = lower(from, lang);
+    const known = w => /^en\b/i.test(lang) ? englishNouns.has(w) || plurals.has(w) :
+      /^it\b/i.test(lang) && italianForms.has(w);
+    if (!/^\p{L}{5,40}$/u.test(word) || compact.test(word) || known(word)) return null;
+    const letters = Array.from(word);
+    const candidates = new Set();
+    for (let i = 1; i < letters.length; i++) {
+      const left = letters.slice(0, i - 1).join('');
+      const right = letters.slice(i + 1).join('');
+      const a = letters[i - 1], b = letters[i];
+      if (a === b) {
+        const to = left + a + right;
+        if (!left || !right || a === letters[i - 2] || known(to)) candidates.add(to);
+      } else if (left && right && known(left + b + a + right)) {
+        candidates.add(left + b + a + right);
+      }
+    }
+    let result = null;
+    for (const to of candidates) {
+      if (!choices.has(to) || quantity.test(to) || nonNoun.test(to) ||
+          /^(?:cannot|without|nobody|nothing|quattro|cinque|sette|otto|nove|dieci|nessuno|senza)$/.test(to)) continue;
+      const candidate = text.slice(0, index) + to + text.slice(index + from.length);
+      const indices = bank ? exactBank(candidate, labels, lang) : exactChoice(candidate, labels, lang);
+      if (!indices) continue;
+      if (result || (!bank && labels.filter(v => exactChoice(candidate, [v], lang)).length !== 1)) return null;
+      result = { indices, from, to };
+    }
+    // Some doubled endings belong to real words (discuss, escapee).
+    // Reject these after checking for ties so ambiguity stays unresolved.
+    if (result && /(?:ss|ee)$/.test(word) && !/(?:sss|eee)$/.test(word) &&
+        result.to === word.slice(0, -1) && !known(result.to)) return null;
+    return result;
+  }
+
+  // Use the same concept identifiers in every direction. Build lookup maps
+  // only when strict practice first needs them. Never keep a user's draft.
+  const vocabulary = globalThis.RecallVocabulary ||
+    (typeof module !== 'undefined' && require('./vocabulary.js'));
+  const lexicons = new Map();
+  const articles = {
+    en: 'a an the', it: 'un uno una il lo la i gli le l', es: 'un una unos unas el la los las',
+    fr: 'un une des le la les l', de: 'ein eine einen der die das den', pt: 'um uma o a os as',
+    nl: 'de het een', sv: 'en ett', da: 'en et', no: 'en ei et', el: 'ο η το οι τα ένα ένας μία μια',
+    hu: 'a az egy', ga: 'an na', cy: 'y yr', tr: 'bir', hi: 'एक', ro: 'o un'
+  };
+
+  // Quantity and negation exercises need their own grading. Only try full
+  // sentences where these common cues are recognised in both languages.
+  const modifiers = new Map(Object.entries({
+    en: 'no not never neither none any some one two three four five six seven eight nine ten',
+    it: 'non mai nessuno nessuna nessun uno due tre quattro cinque sei sette otto nove dieci',
+    es: 'no nunca ningún ninguna ninguno uno dos tres cuatro cinco seis siete ocho nueve diez',
+    fr: 'pas jamais aucun aucune ni sans deux trois quatre cinq six sept huit neuf dix',
+    de: 'nein nicht kein keine keinen nie ohne eins zwei drei vier fünf sechs sieben acht neun zehn',
+    pt: 'não nunca nenhum nenhuma sem dois duas três quatro cinco seis sete oito nove dez',
+    nl: 'geen niet nooit zonder één twee drie vier vijf zes zeven acht negen tien'
+  }).map(([code, list]) => [code, new Set(list.split(' '))]));
+
+  function uncertainSentence(reading) {
+    const terms = modifiers.get(reading.code);
+    return !terms || reading.words.some(w => terms.has(w));
+  }
+
+  function languageKey(tag) {
+    if (typeof tag !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(tag)) return '';
+    try {
+      const locale = new Intl.Locale(tag);
+      if (locale.language === 'nb') return 'no';
+      if (locale.language === 'zh' && (locale.script === 'Hant' ||
+          (!locale.script && ['TW', 'HK', 'MO'].includes(locale.region)))) return 'zh-Hant';
+      return locale.language;
+    } catch {
+      return '';
+    }
+  }
+
+  function lexicon(code) {
+    if (!Object.hasOwn(vocabulary, code)) return null;
+    if (lexicons.has(code)) return lexicons.get(code);
+    const forms = new Map();
+    let longest = 1;
+    for (const [sense, variants] of Object.entries(vocabulary[code])) {
+      for (const form of variants.split('|')) {
+        forms.set(form, sense);
+        longest = Math.max(longest, form.split(' ').length);
+      }
+    }
+    const result = { code, forms, longest, articles: new Set(articles[code]?.split(' ') || []) };
+    lexicons.set(code, result);
+    return result;
+  }
+
+  // Prefer the longest complete term, e.g. "pomme de terre" before "pomme".
+  function analyse(text, dictionary) {
+    const words = lower(normalise(text), dictionary.code).match(/[\p{L}\p{M}]+/gu) || [];
+    const found = [];
+    for (let i = 0; i < words.length; i++) {
+      for (let n = Math.min(dictionary.longest, words.length - i); n > 0; n--) {
+        const form = words.slice(i, i + n).join(' ');
+        const sense = dictionary.forms.get(form);
+        if (!sense) continue;
+        found.push({ sense, form, index: i, length: n });
+        i += n - 1;
+        break;
+      }
+    }
+    const first = found[0];
+    const short = found.length === 1 && first.index + first.length === words.length &&
+      (!first.index || (first.index === 1 && dictionary.articles.has(words[0])));
+    return { found, short, words, code: dictionary.code };
+  }
+
+  // An explicitly tagged course always takes precedence. If the prompt
+  // has no language tag, require all plausible readings to agree.
+  function readPrompt(prompt, source, target) {
+    if (source) {
+      const dictionary = lexicon(languageKey(source));
+      if (!dictionary || dictionary.code.split('-')[0] === target.split('-')[0]) return null;
+      return analyse(prompt, dictionary);
+    }
+    const readings = Object.keys(vocabulary).map(code => analyse(prompt, lexicon(code)))
+      .filter(reading => reading.found.length);
+    if (!readings.length) return null;
+    const short = readings.filter(r => r.short);
+    // A lone recognised word in an otherwise unknown sentence could have
+    // an unrelated sense. Require more evidence for untagged sentences.
+    const plausible = short.length ? short : readings.filter(r => r.found.length > 1);
+    const key = r => r.found.map(item => item.sense).join(' ');
+    if (!plausible.length || plausible.some(r => key(r) !== key(plausible[0]))) return null;
+    return plausible.find(r => r.code.split('-')[0] !== target.split('-')[0]) || null;
+  }
+
+  function contrast(prompt, draft, labels, lang, source) {
+    const target = lexicon(languageKey(lang));
+    if (!target || typeof prompt !== 'string' || typeof draft !== 'string' ||
+        prompt.length > 300 || draft.length > 300 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 || labels.some(s => typeof s !== 'string' || !s.trim()) ||
+        labels.join(' ').length > 2500) return null;
+    if (![prompt, draft].every(s => /^[\p{L}\p{M} ’',.!?。！？、¿¡،؟।]+$/u.test(s))) return null;
+    const answer = analyse(draft, target);
+    if (!answer.found.length) return null;
+    const question = readPrompt(prompt, source, target.code);
+    if (!question || question.short !== answer.short || question.found.length !== answer.found.length) return null;
+    const expected = question.found.map(item => item.sense);
+    const typed = answer.found.map(item => item.sense);
+    if (new Set(typed).size !== typed.length || new Set(expected).size !== expected.length) return null;
+    const different = typed.flatMap((sense, i) => sense === expected[i] ? [] : [i]);
+    if (different.length !== 1 || expected.includes(typed[different[0]])) return null;
+
+    const i = different[0];
+    const options = labels.map(label => analyse(label, target));
+    const available = options.flatMap(option => option.found);
+    if (available.some(item => item.sense === typed[i])) return null;
+    // A compound can also be split over several buttons. A partial noun in
+    // another phrase is insufficient evidence for an isolated prompt.
+    const variants = vocabulary[target.code][typed[i]].split('|');
+    if (variants.some(form => form.includes(' ') && exactBank(form, labels, lang))) return null;
+    const usable = question.short ? options.filter(option => option.short).flatMap(option => option.found) : available;
+    const replacements = usable.filter(item => item.sense === expected[i]);
+    if (!replacements.length) return null;
+    // A repeated key can spell another real word, e.g. pera and perra.
+    const collapse = text => text.replace(/(\p{L})\1+/gu, '$1');
+    if (replacements.some(item => collapse(item.form) === collapse(answer.found[i].form))) return null;
+    // Retain established number checks for language pairs with known inflections.
+    if (['en', 'it'].includes(question.code) && ['en', 'it'].includes(target.code)) {
+      const plural = (code, item) => vocabulary[code][item.sense].split('|').indexOf(item.form) % 2;
+      if (replacements.every(item => plural(target.code, item) !== plural(question.code, question.found[i]))) return null;
+    }
+    if (!question.short) {
+      if (uncertainSentence(question) || uncertainSentence(answer) ||
+          quantity.test(prompt) || quantity.test(draft) || /['’]/u.test(draft)) return null;
+      // Require the rest of a sentence to fit exactly. A trial substitution
+      // tests alignment only. It is never provided to the lesson.
+      const { index, length } = answer.found[i];
+      const candidates = new Set(replacements.map(item => item.form));
+      if (candidates.size > 4 || ![...candidates].some(form => {
+        const trial = answer.words.slice();
+        trial.splice(index, length, form);
+        if (exactBank(trial.join(' '), labels, lang)) return true;
+        if (target.code !== 'en' || !/^an?$/.test(trial[index - 1])) return false;
+        trial[index - 1] = trial[index - 1] === 'a' ? 'an' : 'a';
+        return !!exactBank(trial.join(' '), labels, lang);
+      })) return null;
+    }
+    const distractor = options.findIndex(option => option.short && !expected.includes(option.found[0].sense));
+    // If every noun could be correct, only a standalone article is safe.
+    const fragment = options.findIndex(option => option.words.length === 1 && target.articles.has(option.words[0]));
+    return { index: distractor >= 0 ? distractor : fragment >= 0 ? fragment : null };
+  }
+
+  function wrongMeaning(...args) {
+    return !!contrast(...args);
+  }
+
+  function mistakeTile(...args) {
+    return contrast(...args)?.index ?? null;
+  }
+
+  const api = Object.freeze({
+    matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast, languageKey
+  });
+  globalThis.RecallMatch = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

@@ -1,0 +1,561 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile
+} = require('../extension/matcher.js');
+
+test('matches the whole choice, preserving the original index', () => {
+  const choices = Object.freeze(['', 'a', 'Un café, por favor.', 'café']);
+  assert.deepEqual(matchChoice('  UN\tcafe\u0301\u00A0por FAVOR! ', choices), [2]);
+  assert.equal(matchChoice('Un café', choices), null);
+  assert.equal(matchChoice('cafe', choices), null);
+  assert.equal(matchChoice('café por', choices), null);
+});
+
+test('prefers literal choices and declines ambiguous loose matches', () => {
+  assert.deepEqual(matchChoice('Sí?', ['Sí.', 'Sí?']), [1]);
+  assert.deepEqual(matchChoice('sie', ['Sie', 'sie']), [1]);
+  assert.deepEqual(matchChoice('sie.', ['Sie', 'sie']), [1]);
+  assert.deepEqual(matchBank('sie', ['Sie', 'sie']), [1]);
+  assert.deepEqual(matchChoice('好 的', ['好的', '好 的']), [1]);
+  assert.equal(matchChoice('Sí', ['Sí.', 'Sí?']), null);
+  assert.equal(matchChoice('SIE', ['Sie', 'sie']), null);
+  assert.equal(matchChoice('same', ['same', 'same']), null);
+});
+
+test('returns an ordered set of original indices and uses each tile once', () => {
+  const bank = Object.freeze(['now', 'very', '', 'good', 'very', 'it is']);
+  assert.deepEqual(matchBank('It is very, very good now.', bank), [5, 1, 4, 3, 0]);
+  assert.equal(matchBank('very very very', bank), null);
+  assert.equal(matchBank('now good extra', bank), null);
+  assert.equal(matchBank('it', bank), null);
+});
+
+test('backtracks if a longest phrase or a repeated word would strand the answer', () => {
+  assert.deepEqual(matchBank('a b c', ['a b', 'a', 'b c']), [1, 2]);
+  assert.deepEqual(matchBank('a a b a b', ['a a', 'a b', 'a', 'a b']), [2, 1, 3]);
+  assert.deepEqual(matchBank('a b', ['a', 'b', 'a b']), [2]);
+});
+
+test('preserves Latin word boundaries, diacritics, and number separators', () => {
+  assert.equal(matchBank('a part', ['apart']), null);
+  assert.equal(matchBank('nowhere', ['no', 'where']), null);
+  assert.equal(matchBank('ou', ['où']), null);
+  assert.equal(matchBank('1 000', ['1,000']), null);
+  assert.equal(matchChoice('3.14', ['3,14']), null);
+  assert.equal(matchChoice('año', ['ano']), null);
+  assert.deepEqual(matchBank('¿Qué tal?', ['tal.', 'que', 'qué']), [2, 0]);
+});
+
+test('handles contractions and punctuation tiles without guessing missing letters', () => {
+  assert.deepEqual(matchBank("L’homme n'est pas là.", ['pas', 'l\'', 'là', 'homme', 'n’est']), [1, 3, 4, 0, 2]);
+  assert.deepEqual(matchBank("I'm fine!", ["'m", 'fine', 'I', '!']), [2, 0, 1, 3]);
+  assert.deepEqual(matchChoice('porte‑monnaie', ['porte-monnaie']), [0]);
+  assert.equal(matchBank('cant', ["can't"]), null);
+  assert.equal(matchBank('re sign', ['re-sign']), null);
+});
+
+test('accepts compact scripts while protecting adjacent Latin tokens', () => {
+  assert.deepEqual(matchBank('ผมชอบกินข้าว', ['กิน', 'ผม', 'ข้าว', 'ชอบ']), [1, 3, 0, 2]);
+  assert.deepEqual(matchBank('我爱咖啡。', ['爱', '水', '我', '咖啡']), [2, 0, 3]);
+  assert.deepEqual(matchChoice('お茶 が 好き', ['お茶が好き。']), [0]);
+  assert.deepEqual(matchBank('나는 학생입니다', ['입니다', '나', '는', '학생']), [1, 2, 3, 0]);
+  assert.equal(matchBank('我爱NewYork', ['我', '爱', 'New', 'York']), null);
+});
+
+test('supports locale-aware case folding and invalid language tags', () => {
+  assert.deepEqual(matchBank('IŞIK!', ['ışık'], 'tr'), [0]);
+  assert.deepEqual(matchChoice('İstanbul', ['istanbul'], 'tr-TR'), [0]);
+  assert.deepEqual(matchChoice('HELLO', ['hello'], 'a bad tag'), [0]);
+});
+
+test('an English noun with two plural forms can fit a bank in either direction', () => {
+  const tiles = ['now', 'grapefruit', 'Do', 'or', 'English', 'mandarins', 'you', 'need'];
+  const text = 'Do you need mandarins or grapefruits?';
+  assert.deepEqual(matchBank(text, tiles, 'en-AU'), [2, 6, 7, 5, 3, 1]);
+  assert.deepEqual(matchBank(text, [...tiles, 'grapefruits'], 'en'), [2, 6, 7, 5, 3, 8]);
+  assert.deepEqual(matchBank('Mandarins or grapefruit?', ['grapefruits', 'mandarins or'], 'en'), [1, 0]);
+  assert.deepEqual(matchBank('Two grapefruit', ['grapefruits', 'two'], 'en'), [1, 0]);
+  assert.deepEqual(matchBank('Three kiwifruits.', ['three kiwifruit'], 'en'), [0]);
+  assert.deepEqual(matchBank('We’re buying shrimps!', ['we', 'are buying', 'shrimp'], 'en'), [0, 1, 2]);
+  assert.deepEqual(matchBank('Grapefruits', ['grapefruit']), [0]);
+});
+
+test('plural matching cannot remove ordinary plurals, negatives, or quantities', () => {
+  for (const word of ['apple', 'mandarin', 'book', 'car']) {
+    assert.equal(matchBank('two ' + word + 's', ['two', word], 'en'), null);
+    assert.equal(matchBank('a ' + word, ['a', word + 's'], 'en'), null);
+  }
+  for (const word of ['a', 'one', 'each', 'this']) {
+    assert.equal(matchBank(word + ' grapefruit', [word, 'grapefruits'], 'en'), null);
+  }
+  assert.equal(matchBank('grapefruit', ['grapefruits'], 'en'), null);
+  assert.equal(matchBank('two grapefruits', ['three', 'grapefruit'], 'en'), null);
+  assert.equal(matchBank('no grapefruits', ['grapefruit'], 'en'), null);
+  assert.equal(matchBank('grapefruits', ['grapefruit'], 'it'), null);
+  assert.equal(matchBank('grapefruits', ['grape', 'fruit'], 'en'), null);
+  assert.equal(matchBank('grapefruits and grapefruits', ['grapefruit', 'and'], 'en'), null);
+});
+
+test('equivalent plurals also fit whole choices without a number correction', () => {
+  assert.deepEqual(matchChoice('Grapefruits', ['orange', 'grapefruit'], 'en-GB'), [1]);
+  assert.deepEqual(matchChoice('Two grapefruit', ['Two grapefruits.', 'One grapefruit.'], 'en'), [0]);
+  assert.equal(numberMatch('grapefruits', ['grapefruit'], 'en', false), null);
+  assert.equal(numberMatch('grapefruit', ['grapefruits'], 'en', true), null);
+  assert.equal(numberMatch('The grapefruit', ['the', 'grapefruits'], 'en', true), null);
+});
+
+test('a separate number correction reports the exact changed noun in either direction', () => {
+  assert.deepEqual(numberMatch('Apples!', ['pear', 'apple'], 'en-GB', false),
+    { indices: [1], from: 'Apples', to: 'apple', fromPlural: true });
+  assert.deepEqual(numberMatch('I need an apple', ['I need an apples'], 'en', false), null);
+  assert.deepEqual(numberMatch('I need apples.', ['apple', 'I need', 'other'], 'en', true),
+    { indices: [1, 0], from: 'apples', to: 'apple', fromPlural: true });
+  assert.deepEqual(numberMatch('The child', ['The children!', 'A child'], 'en', false),
+    { indices: [0], from: 'child', to: 'children', fromPlural: false });
+  assert.deepEqual(numberMatch('the telescope', ['telescopes', 'the'], 'en', true),
+    { indices: [1, 0], from: 'telescope', to: 'telescopes', fromPlural: false });
+  for (const [from, to] of [['box', 'boxes'], ['family', 'families'], ['key', 'keys'],
+    ['tomato', 'tomatoes'], ['woman', 'women'], ['knife', 'knives'], ['bus', 'buses']]) {
+    assert.deepEqual(numberMatch(from, [to], 'en', true), { indices: [0], from, to, fromPlural: false });
+    assert.deepEqual(numberMatch(to, [from], 'en', false), { indices: [0], from: to, to: from, fromPlural: true });
+  }
+});
+
+test('Italian number changes respect the article and keep the rest of the answer', () => {
+  for (const [from, to] of [['mela', 'mele'], ['pomodoro', 'pomodori'], ['pompelmo', 'pompelmi'],
+    ['cetriolo', 'cetrioli'], ['cane', 'cani'], ['arancia', 'arance'], ['uomo', 'uomini'], ['figlio', 'figli']]) {
+    assert.deepEqual(numberMatch(from, [to], 'it-IT', false), { indices: [0], from, to, fromPlural: false });
+    assert.deepEqual(numberMatch(to, [from], 'it', true), { indices: [0], from: to, to: from, fromPlural: true });
+  }
+  assert.deepEqual(numberMatch('le mela', ['mele', 'le'], 'it', true),
+    { indices: [1, 0], from: 'mela', to: 'mele', fromPlural: false });
+  assert.equal(numberMatch('mela', ['meli'], 'it', false), null);
+  assert.equal(numberMatch('meli', ['mela'], 'it', true), null);
+  assert.equal(numberMatch('la mela', ['la', 'mele'], 'it', true), null);
+  assert.equal(numberMatch('due mele', ['due', 'mela'], 'it', true), null);
+});
+
+test('number fallback declines exact matches, ambiguities, verb forms, and missing tiles', () => {
+  for (const bank of [true, false]) {
+    assert.equal(numberMatch('apple', ['apple', 'apples'], 'en', bank), null);
+    assert.equal(numberMatch('apple', ['apple', 'apple', 'apples'], 'en', bank), null);
+    assert.equal(numberMatch('book', ['books'], '', bank), null);
+    assert.equal(numberMatch('book', ['books'], 'it', bank), null);
+    assert.equal(numberMatch('apple', ['apples'], 'fr', bank), null);
+    for (const [draft, option] of [['I book', 'I books'], ['need', 'needs'], ['is', 'i'],
+      ['two cats', 'two cat'], ['one apple', 'one apples'], ['one of the cats', 'one of the cat'],
+      ['the mice', 'the mices'], ['the cats are', 'the cat are'],
+      ['an apple', 'an apples'], ['the water', 'the waters'], ['apple', 'pineapples'],
+      ['see apples', 'see oranges'], ['no apples', 'apples'], ['my book', 'my bookcase']]) {
+      assert.equal(numberMatch(draft, [option], 'en', bank), null, draft);
+    }
+    assert.equal(numberMatch('parlo', ['parli'], 'it', bank), null);
+    assert.equal(numberMatch('ho', ['hi'], 'it', bank), null);
+  }
+  assert.equal(numberMatch('apple', ['apples', 'apples'], 'en', false), null);
+  assert.equal(numberMatch('apple', ['apples!', 'Apples.'], 'en', false), null);
+  assert.equal(numberMatch('cat and dog', ['cats and dog', 'cat and dogs'], 'en', false), null);
+  assert.equal(numberMatch('apple and apple', ['apple', 'apples', 'and'], 'en', true), null);
+  assert.equal(numberMatch('apple and apple', ['apple', 'and'], 'en', true), null);
+  assert.equal(numberMatch('cats and dogs', ['cat', 'dog', 'and'], 'en', true), null);
+  assert.equal(numberMatch('apple', ['apples', null], 'en', true), null);
+  assert.equal(numberMatch('apple', Array(101).fill('apples'), 'en', true), null);
+});
+
+test('matches isolated English articles to the bank while preserving the noun', () => {
+  const bank = ['an', 'apple', 'please', 'I'];
+  assert.deepEqual(matchBank('One apple.', bank, 'en-GB'), [0, 1]);
+  assert.deepEqual(matchBank('a apple', bank, 'en'), [0, 1]);
+  assert.equal(suggestBank('one apple', bank, 'en'), 'an apple');
+  assert.deepEqual(matchBank('an apple', ['one apple'], 'en'), [0]);
+  assert.deepEqual(matchBank('One notebook', ['notebook', 'a'], 'en'), [1, 0]);
+  assert.deepEqual(matchBank('an university', ['a university'], 'en'), [0]);
+  assert.deepEqual(matchBank('one orange', ['orange', 'an', 'one'], 'en'), [2, 0]);
+  assert.equal(matchBank('one pear', bank, 'en'), null);
+  assert.equal(matchBank('one apples', ['an', 'apples'], 'en'), null);
+  assert.equal(matchBank('one apple', bank, 'it'), null);
+  assert.equal(matchChoice('one apple', ['an apple', 'a pear'], 'en'), null);
+});
+
+test('a short confirmation or polite ending stays intact when the article changes', () => {
+  const tiles = ['carrots', 'need', 'right', 'carrot', 'A'];
+  for (const draft of ['One carrot right', 'One carrot, right?', 'ONE CARROT,RIGHT?!', 'one carrot , Right?']) {
+    assert.deepEqual(matchBank(draft, tiles, 'en-GB'), [4, 3, 2], draft);
+  }
+  assert.equal(suggestBank('One carrot, right?', tiles, 'en'), 'a carrot, right?');
+  assert.deepEqual(matchBank('One carrot, right?', [...tiles, 'One'], 'en'), [5, 3, 2]);
+  assert.deepEqual(matchBank('One orange, please!', ['please', 'an orange'], 'en'), [1, 0]);
+  assert.deepEqual(matchBank('A ticket, thank you.', ['thank', 'one', 'ticket', 'you'], 'en'), [1, 2, 0, 3]);
+  assert.deepEqual(matchBank('One notebook correct?', ['a', 'notebook', 'correct'], 'en'), [0, 1, 2]);
+  assert.equal(matchBank('One carrot, right?', ['a', 'carrot'], 'en'), null);
+  assert.equal(matchBank('One carrot, right?', [...tiles, 'two'], 'en'), null);
+  assert.equal(matchBank('One carrot, right?', [...tiles, 'an'], 'en'), null);
+  assert.equal(matchBank('One carrot, right?', tiles, 'it'), null);
+  assert.equal(matchChoice('One carrot, right?', ['A carrot, right?'], 'en'), null);
+  for (const phrase of ['carrots please', 'kilogram right', 'carrot left', 'carrot right now', 'carrot is enough']) {
+    assert.equal(matchBank('one ' + phrase, ['a', phrase], 'en'), null, phrase);
+  }
+});
+
+test('a quantity, ambiguous bank or sentence blocks an article guess', () => {
+  assert.equal(matchBank('one apple', ['an', 'a', 'apple'], 'en'), null);
+  assert.equal(matchBank('one apple', ['an', 'apple', 'two'], 'en'), null);
+  assert.equal(matchBank('one apple', ['an apple', '2'], 'en'), null);
+  for (const noun of ['more', 'half', 'hundred', 'day', 'of', 'not', 'third']) {
+    assert.equal(matchBank('one ' + noun, ['a', noun], 'en'), null);
+  }
+  assert.equal(matchBank('only one apple', ['only', 'an', 'apple'], 'en'), null);
+  assert.equal(matchBank('not one apple', ['not', 'an', 'apple'], 'en'), null);
+  assert.equal(matchBank('one red apple', ['a', 'red', 'apple'], 'en'), null);
+  assert.equal(matchBank('one apple', ['two', 'apples'], 'en'), null);
+  assert.equal(matchBank('two apples', ['an', 'apple'], 'en'), null);
+});
+
+test('never guesses with empty input, missing labels, or incomplete banks', () => {
+  for (const match of [matchBank, matchChoice]) {
+    assert.equal(match(' ', [' ']), null);
+    assert.equal(match('...', [' ', '']), null);
+    assert.equal(match(null, ['']), null);
+    assert.equal(match('hello', null), null);
+    assert.equal(match('hello', []), null);
+    assert.deepEqual(match('hello', [null, undefined, 'hello']), [2]);
+  }
+});
+
+test('handles large repeated banks and bounds overlapping non-matches', () => {
+  const words = Array(60).fill('a');
+  assert.deepEqual(matchBank(words.join(' '), words), words.map((_, i) => i));
+  assert.equal(matchBank(words.join(' ') + ' b', words), null);
+  const overlapping = Array.from({ length: 20 }, (_, i) => words.slice(0, i + 1).join(' '));
+  assert.equal(matchBank(words.join(' ') + ' b', overlapping), null);
+});
+
+test('fits a question to the available bank without replacing content words', () => {
+  const labels = Object.freeze(['study', 'school', 'German', 'you', 'art', 'at', 'a', 'music', 'do']);
+  const target = 'Do you study German at a school?';
+  assert.equal(suggestBank('Do you study German in a school?', labels, 'en-GB'), target);
+  assert.equal(suggestBank('You study German in a school?', labels), target);
+  assert.equal(suggestBank('You study German in a school', labels, 'en', true), target);
+  assert.equal(suggestBank('You study German at a school?', labels), target);
+  assert.equal(suggestBank('You study German in a school.', labels), 'You study German at a school.');
+  assert.deepEqual(matchBank(target, labels), [8, 3, 0, 2, 5, 6, 1]);
+  assert.equal(suggestBank(target, labels), null);
+  assert.equal(suggestBank('You study Italian in a school?', labels), null);
+});
+
+test('supports unfamiliar contexts, grouped tiles and a question implied by the prompt', () => {
+  const labels = ['a school', 'Italian at', 'do you', 'music', 'study'];
+  assert.equal(suggestBank('You study Italian in a school', labels, '', true), 'Do you study Italian at a school?');
+  assert.equal(suggestBank('We work in the gallery?', ['the gallery', 'at', 'do we', 'work']),
+    'Do we work at the gallery?');
+  assert.equal(suggestBank('Do they live at this building?', ['they live', 'in this building']),
+    'They live in this building?');
+  assert.equal(suggestBank('I am at the museum.', ["I'm", 'at the museum']), "I'm at the museum.");
+  assert.equal(suggestBank('They’re ready.', ['they are', 'ready']), 'They are ready.');
+});
+
+test('declines competing edits, missing tiles and changes of meaning', () => {
+  assert.equal(suggestBank('We work in a shop in a mall.', ['we work', 'in', 'at', 'a', 'a', 'shop', 'mall']), null);
+  assert.equal(suggestBank('We work in a shop in a mall.', ['we work', 'in', 'at', 'a', 'shop', 'mall']), null);
+  for (const draft of ['You never work in a shop?', 'You work in two shops?', 'You work near a shop?',
+    'You worked in a shop?', 'You work in the shop?', 'You work in a shóp?', 'They work in a shop?']) {
+    assert.equal(suggestBank(draft, ['do', 'you', 'work', 'at', 'a', 'shop']), null, draft);
+  }
+  assert.equal(suggestBank('You work in a shop?', ['you', 'work', 'at', 'a', 'shop'], 'it'), null);
+  assert.equal(suggestBank('You came from a shop?', ['you', 'came', 'to', 'a', 'shop']), null);
+  assert.equal(suggestBank('You walk in a shop?', ['you', 'walk', 'at', 'a', 'shop'], 'unknown'), null);
+  for (const labels of [null, [], [null], [''], Array(101).fill('at')]) {
+    assert.equal(suggestBank('You work in a shop?', labels), null);
+  }
+  for (const draft of ['', null, ' ', 'a'.repeat(501)]) {
+    assert.equal(suggestBank(draft, ['at']), null);
+  }
+});
+
+test('a spare do tile does not change statements, negatives, past or modal questions', () => {
+  for (const text of ['You study art.', 'You went home?', 'You did it?', 'You never study?',
+    'You worked hard?', 'You are ready?', 'You can swim?', 'She studies art?']) {
+    const labels = ['do', ...text.slice(0, -1).split(' ')];
+    assert.equal(suggestBank(text, labels), null, text);
+  }
+  assert.equal(suggestBank('You work in a shop?', ['do you', 'you work in', 'work at', 'a shop']), null);
+});
+
+test('a present-tense question with need keeps the specified quantity', () => {
+  const bank = ['you', 'strawberries', 'apples', 'need', 'Do', 'three'];
+  assert.equal(suggestBank('You need strawberries', bank, 'en', true), 'Do you need strawberries?');
+  assert.equal(suggestBank('You need two strawberries', bank, 'en', true), null);
+  assert.equal(suggestBank('You need three strawberries', bank, 'en', true), 'Do you need three strawberries?');
+  assert.equal(suggestBank('You needed strawberries', [...bank, 'needed'], 'en', true), null);
+});
+
+test('does not change a preposition governed by the verb', () => {
+  assert.equal(suggestBank('I look in a box.', ['i', 'look', 'at', 'a', 'box'], 'en'), null);
+  assert.equal(suggestBank('They shout at a man.', ['they', 'shout', 'in', 'a', 'man'], 'en'), null);
+});
+
+test('handles punctuation and apostrophe variants without losing the market tiles', () => {
+  const market = ['there', 'is', 'a', 'over', 'market', 'goodbye'];
+  for (const draft of ["There's a market.", 'There’s a market!', 'thereʼs a market',
+    'THERE＇S A MARKET…', 'There ’ s a market?', '“There’s a market.”', "'There's a market'"]) {
+    assert.deepEqual(matchBank(draft, market, 'en-GB'), [0, 1, 2, 4], draft);
+  }
+  assert.deepEqual(matchBank('There is a market', ['a market', 'there', '’s']), [1, 2, 0]);
+  assert.deepEqual(matchChoice('There’s a market', ['There is a shop', 'There is a market.']), [1]);
+  assert.equal(matchBank('Theres a market', market), null);
+  assert.equal(matchBank('There’s a market', market, 'it'), null);
+  assert.equal(matchBank('There’s a market', ['there', 'has', 'a', 'market']), null);
+});
+
+test('matches several independent contractions, including negatives and split tiles', () => {
+  assert.deepEqual(matchBank('I’m sure they’ll come.', ['I', 'am', 'sure', 'they will', 'come']), [0,1,2,3,4]);
+  assert.deepEqual(matchBank("I don't think that's right", ['that', 'right', 'think', 'not', 'do', 'I', 'is']),
+    [5,4,3,2,0,6,1]);
+  assert.deepEqual(matchBank("There's been a delay", ['there', 'has', 'been a delay']), [0,1,2]);
+  assert.deepEqual(matchChoice('She has been here', ['She’s been here']), [0]);
+  assert.deepEqual(matchChoice('She’s lived here', ['She is lived here', 'She has lived here']), [1]);
+  assert.deepEqual(matchChoice('He’s studied hard', ['He has studied hard', 'He is studied hard']), [0]);
+  assert.equal(matchChoice('She’s read the book', ['She is read the book']), null);
+  assert.equal(matchChoice('He’s finished', ['He is finished', 'He has finished']), null);
+  assert.deepEqual(matchChoice('Let us go!', ['Let’s go.']), [0]);
+  assert.deepEqual(matchChoice('We cannot stay', ['we can’t stay']), [0]);
+  assert.deepEqual(matchBank("I won't go.", ['will', 'not', 'go', 'I']), [3,0,1,2]);
+  assert.deepEqual(matchBank('We are not going', ['we', "aren't", 'going']), [0,1,2]);
+  assert.equal(matchBank('He’s gone', ['he', 'has', 'is', 'gone']), null);
+  assert.equal(matchBank("There's no market", ['there', 'is', 'a', 'market']), null);
+  assert.equal(matchBank("The chef's knife", ['the', 'chef', 'is', 'knife']), null);
+  assert.equal(matchBank('He isn’t here', ['he', 'is', 'here']), null);
+  assert.equal(matchChoice("I can't go", ['I cannot go', 'I can not go']), null);
+});
+
+test('opening oh and ah are interchangeable only when the rest of the sentence fits', () => {
+  const labels = ['Ah', 'I', 'need', 'a', 'mandarin', 'you', 'good evening'];
+  assert.deepEqual(matchBank('Oh, I need a mandarin.', labels, 'en'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(matchBank('OH! I need a mandarin!', [...labels, 'Oh']), [7, 1, 2, 3, 4]);
+  assert.deepEqual(matchBank('Ah I need a mandarin', ['Oh, I', 'need a', 'mandarin']), [0, 1, 2]);
+  assert.deepEqual(matchBank('Oh, there’s a market!', ['ah', 'there is', 'a market']), [0, 1, 2]);
+  assert.equal(matchBank('A, I need a mandarin', labels), null);
+  assert.equal(matchBank('Oh, I need a tomato', labels), null);
+  assert.equal(matchBank('Oh, I do not need a mandarin', labels), null);
+  assert.equal(matchBank('Oh, I need a mandarin', labels, 'fr'), null);
+  assert.equal(matchChoice('oh', ['ah']), null);
+  assert.equal(matchChoice('Say oh to me', ['Say ah to me']), null);
+});
+
+test('an opening acknowledgement and plural agreement can change together', () => {
+  const bank = Object.freeze(['strawberries', 'are', 'you', 'there', 'any', 'Sure']);
+  for (const opening of ['Of course, ', 'Certainly ', 'Sure! ']) {
+    for (const verb of ['there’s', "there's", 'there is']) {
+      const draft = opening + verb + ' strawberries!';
+      assert.deepEqual(phraseMatch(draft, bank, 'en-GB'), { indices: [5, 3, 1, 0], agreement: true }, draft);
+    }
+  }
+  for (const verb of ['there’re', 'there are']) {
+    assert.deepEqual(phraseMatch('Of course, ' + verb + ' strawberries!', bank, 'en'),
+      { indices: [5, 3, 1, 0], agreement: false });
+  }
+  assert.deepEqual(phraseMatch("Sure, there's strawberries", [...bank, 'is'], 'en'),
+    { indices: [5, 3, 1, 0], agreement: true });
+  assert.deepEqual(phraseMatch("There's two children here.", ['here', 'two children', 'there are'], 'en'),
+    { indices: [2, 1, 0], agreement: true });
+});
+
+test('an affirmative reply needs one complete alternative and preserves the rest', () => {
+  assert.deepEqual(phraseMatch('Sure, three apples!', ['three', 'of course', 'apples'], 'en'),
+    { indices: [1, 0, 2], agreement: false });
+  assert.deepEqual(phraseMatch('Of course three apples', ['Sure', 'three', 'apples'], 'en'),
+    { indices: [0, 1, 2], agreement: false });
+  assert.deepEqual(phraseMatch('Sure I can help', ['can help', 'certainly', 'I'], 'en'),
+    { indices: [1, 2, 0], agreement: false });
+  assert.deepEqual(phraseMatch('Certainly!', ['course', 'of'], 'en'), { indices: [1, 0], agreement: false });
+  assert.equal(phraseMatch('Certainly!', ['of course', 'sure'], 'en'), null);
+  assert.equal(phraseMatch('Of course!', ['of course', 'sure'], 'en'), null);
+  assert.equal(phraseMatch('Sure, three apples', ['of course', 'two apples'], 'en'), null);
+  assert.equal(phraseMatch('Sure, three apples', ['of course', 'three pears'], 'en'), null);
+  assert.equal(phraseMatch('Sure!', ['of course'], 'fr'), null);
+  assert.equal(phraseMatch('Sure!', ['of course'], ''), null);
+});
+
+test('agreement and affirmative matching reject uncertain meanings and malformed banks', () => {
+  for (const [draft, candidate] of [
+    ['I am sure', 'I am certainly'], ['Sure of it', 'Certainly of it'], ['Sure thing', 'Of course thing'],
+    ['Of course not!', 'Sure not'], ['Sure is nice', 'Certainly is nice'],
+    ['There is a strawberry', 'There are a strawberry'], ['There’s news', 'There are news'],
+    ['There’s no strawberries', 'There are strawberries'], ['There’s two apples', 'There are three apples'],
+    ['There’s been changes', 'There are been changes'], ['There is fruit', 'There are fruit']
+  ]) assert.equal(phraseMatch(draft, [candidate], 'en'), null, draft);
+  for (const labels of [null, [], [''], [null], Array(101).fill('sure')]) {
+    assert.equal(phraseMatch('Certainly!', labels, 'en'), null);
+  }
+});
+
+test('one repeated letter or adjacent swap can recover a complete answer', () => {
+  const labels = Object.freeze(['of course', 'strawberry', 'now', 'a']);
+  for (const word of ['strawberryy', 'sstrawberry', 'strawwberry', 'strawberrry', 'strwaberry']) {
+    assert.deepEqual(typoMatch('A ' + word + '!', labels, 'en-GB', true),
+      { indices: [3, 1], from: word, to: 'strawberry' });
+  }
+  assert.deepEqual(typoMatch('Of course, three appples', ['three apples', 'of course'], 'en', true),
+    { indices: [1, 0], from: 'appples', to: 'apples' });
+  assert.deepEqual(typoMatch('Una fraogla', ['una pera', 'una fragola'], 'it', false),
+    { indices: [1], from: 'fraogla', to: 'fragola' });
+  assert.deepEqual(typoMatch('Un cafe\u0301é', ['un café', 'un cafe'], 'fr', false),
+    { indices: [0], from: 'caféé', to: 'café' });
+});
+
+test('a typo must be unique, leave all other words intact, and preserve accents', () => {
+  for (const [text, labels] of [
+    ['a strawberryy', ['a', 'strawberryy', 'strawberry']],
+    ['aapplee', ['applee', 'aapple']],
+    ['a strawberryyy', ['a', 'strawberry']],
+    ['appples and pearr', ['apples', 'pears', 'pear', 'and']],
+    ['an appple', ['a', 'apple']],
+    ['threee apples', ['three', 'apples']],
+    ['11 strawberries', ['1', 'strawberries']],
+    ['I neverr eat cake', ['I never eat cake']],
+    ['dessert', ['desert']], ['latter', ['later']], ['quiet', ['quite']],
+    ['discuss', ['discus']], ['escapee', ['escape']],
+    ['glass', ['glas']], ['caffèè', ['caffe']], ['banana', ['banána']],
+    ['Blueberries or strdsadasawberries', ['Blueberries', 'or', 'strawberries']]
+  ]) assert.equal(typoMatch(text, labels, 'en', true), null, text);
+  assert.equal(typoMatch('strawberryy', ['strawberry', 'Strawberry'], 'en', false), null);
+  assert.equal(typoMatch('strawberryy', ['strawberry pie'], 'en', false), null);
+  for (const labels of [[], null, [null], [''], Array(101).fill('strawberry')]) {
+    assert.equal(typoMatch('strawberryy', labels, 'en', true), null);
+  }
+});
+
+test('strict practice requires two distinct, recognised meanings and evidence in the bank', () => {
+  const bank = ['a', 'pear', 'today', 'please'];
+  assert.equal(wrongMeaning('Una pera.', 'A tomato', bank, 'en-GB'), true);
+  assert.equal(wrongMeaning('a pear', 'un pomodoro', ['una', 'pera', 'tre'], 'it'), true);
+  assert.equal(wrongMeaning('un pomodoro', 'a pear', ['a tomato', 'market'], 'en'), true);
+  assert.equal(wrongMeaning('le fragole', 'the carrots', ['the', 'strawberries'], 'en'), true);
+  for (const draft of ['a pear', 'pears', 'a pearr', 'one pear', 'a fruit', 'a green tomato',
+    'two tomatoes', 'not a pear', 'I like a tomato', 'a tomatto', 'a tomato and a pear', '-tomato', '', null]) {
+    assert.equal(wrongMeaning('una pera', draft, bank, 'en'), false, draft);
+  }
+  for (const args of [
+    ['un pomodoro', 'a tomato', bank, 'en'],
+    ['una pera', 'a tomato', [...bank, 'tomato'], 'en'],
+    ['una pera', 'a tomato', ['a', 'home'], 'en'],
+    ['una pera', 'a tomato', ['a', 'pears'], 'en'],
+    ['una pera', 'a tomato', bank, 'es'],
+    ['una pera', 'a tomato', bank, ''],
+    ['una pera', 'a tomato', null, 'en'],
+    ['una pera o un pomodoro?', 'a tomato', bank, 'en'],
+    ['non una pera', 'a tomato', bank, 'en']
+  ]) assert.equal(wrongMeaning(...args), false, String(args));
+});
+
+test('a strict vocabulary miss can use a distractor or a lone article when Skip is absent', () => {
+  const prompt = 'Io ho bisogno di una pera e una mela.';
+  const bank = ['or', 'and', 'banana', 'apple', 'pear', 'a', 'I', 'need', 'an'];
+  assert.equal(mistakeTile(prompt, 'I need a tomato and an apple.', bank, 'en'), 2);
+  assert.equal(mistakeTile(prompt, 'I need a pear and a tomato.', bank, 'en'), 2);
+  assert.equal(mistakeTile('un pomodoro', 'a pear', ['a', 'tomato'], 'en'), 0);
+  assert.equal(mistakeTile('un pomodoro', 'a pear', ['a tomato'], 'en'), null);
+  assert.equal(mistakeTile('a pear', 'un pomodoro', ['una', 'pera', 'mela'], 'it'), 2);
+  for (const draft of ['I need a pear and an apple', 'I need a banana and an apple',
+    'I need a tomato', 'I need two tomatoes and an apple', 'I never need a tomato and an apple',
+    'I need a tomato and some grapes', 'I need a peear and an apple', 'I need an apple and a pear',
+    'I need a pear and a fruit', 'I need a pear and a pear']) {
+    assert.equal(mistakeTile(prompt, draft, bank, 'en'), null, draft);
+  }
+});
+
+test('strict vocabulary compares recognised nouns across course directions', () => {
+  for (const [source, target, prompt, draft, expected, distractor] of [
+    ['fr-CA', 'es-MX', 'une pomme', 'un perro', 'manzana', 'libro'],
+    ['es', 'fr', 'el gato', 'un chien', 'chat', 'livre'],
+    ['fr', 'de', 'la pomme', 'eine Katze', 'Apfel', 'Buch'],
+    ['de', 'en', 'eine Katze', 'a dog', 'cat', 'book'],
+    ['en-AU', 'pt-BR', 'a dog', 'um gato', 'cachorro', 'livro'],
+    ['ja', 'de', '猫', 'Hund', 'Katze', 'Buch'],
+    ['ar', 'ja', 'قطة', '犬', '猫', '本'],
+    ['de', 'ar', 'der Hund', 'قطة', 'كلب', 'كتاب'],
+    ['ru', 'fr', 'яблоко', 'chien', 'pomme', 'livre'],
+    ['zh-Hans', 'th', '猫', 'สุนัข', 'แมว', 'หนังสือ'],
+    ['th', 'ko', 'แมว', '개', '고양이', '책'],
+    ['ko', 'zh-TW', '고양이', '狗', '貓', '書'],
+    ['hi', 'ja', 'कुत्ता', '猫', '犬', '本']
+  ]) {
+    const bank = [expected, distractor];
+    const name = source + ' to ' + target;
+    assert.equal(wrongMeaning(prompt, draft, bank, target, source), true, name);
+    assert.equal(mistakeTile(prompt, draft, bank, target, source), 1, name);
+    assert.equal(wrongMeaning(prompt, expected, bank, target, source), false, name);
+    assert.equal(wrongMeaning(prompt, draft, [...bank, draft], target, source), false, name);
+    assert.equal(wrongMeaning(prompt, 'xyz', bank, target, source), false, name);
+    assert.equal(wrongMeaning(prompt, draft, bank, target, 'zz'), false, name);
+  }
+});
+
+test('strict checks reject language conflicts, similar wording and incomplete evidence', () => {
+  const bank = ['gato', 'libro'];
+  assert.equal(wrongMeaning('le chat', 'el perro', bank, 'es'), true);
+  assert.equal(wrongMeaning('le chat', 'el perro', bank, 'es', 'ja'), false);
+  assert.equal(wrongMeaning('el gato', 'el perro', bank, 'es', 'es'), false);
+  assert.equal(wrongMeaning('chat', 'perro', bank, 'es', 'not-a-locale'), false);
+  assert.equal(wrongMeaning('chat', 'perro', bank, '??', 'fr'), false);
+  assert.equal(wrongMeaning('chat', 'perro', bank, 'es', 'fr'), true);
+  assert.equal(wrongMeaning('un chat', 'un gatoo', bank, 'es', 'fr'), false);
+  assert.equal(wrongMeaning('un chat', 'dos perros', bank, 'es', 'fr'), false);
+  assert.equal(wrongMeaning('deux chats', 'perro', bank, 'es', 'fr'), false);
+  assert.equal(wrongMeaning('un chat', 'una perra', ['gato', 'perro'], 'es', 'fr'), false);
+  assert.equal(wrongMeaning('un chat', 'un perro', ['perro pequeño', 'gato'], 'es', 'fr'), false);
+  assert.equal(wrongMeaning('un chat', 'perro', ['libro'], 'es', 'fr'), false);
+  assert.equal(wrongMeaning('猫', 'un chien', ['chien', 'chat'], 'fr', 'ja'), false);
+  assert.equal(wrongMeaning('un chat', 'un perro', bank, 'es', 'constructor'), false);
+  assert.equal(mistakeTile('un chat', 'perro', ['gato'], 'es', 'fr'), null);
+});
+
+test('compound nouns keep their meaning even when the first word is also a noun', () => {
+  assert.equal(wrongMeaning('une pomme de terre', 'a potato', ['apple', 'dog'], 'en', 'fr'), false);
+  assert.equal(wrongMeaning('a potato', 'une pomme de terre', ['pomme', 'de', 'terre'], 'fr', 'en'), false);
+  assert.equal(wrongMeaning('une pomme de terre', 'a dog', ['potato', 'cat'], 'en', 'fr'), true);
+  assert.equal(wrongMeaning('I need a tomato', 'Necesito un gato', ['Necesito', 'un', 'tomate'], 'es', 'en'), true);
+});
+
+test('a penalty requires trustworthy evidence about both the noun and its surroundings', () => {
+  for (const [prompt, draft, labels, target, source] of [
+    ['un gato', 'un chien', ['chat noir', 'livre'], 'fr', 'es'],
+    ['a pear', 'una perra', ['una', 'pera', 'libro'], 'es', 'en'],
+    ['an apple', 'une pomme de terre', ['pomme', 'de', 'terre'], 'fr', 'en'],
+    ['deux chats', 'drei Hunde', ['drei', 'Katzen', 'Buch'], 'de', 'fr'],
+    ['kein Hund', 'pas de chat', ['pas', 'de', 'chien'], 'fr', 'de'],
+    ['un chat', 'un perro', ['un', 'gato', 'perros'], 'es', 'fr']
+  ]) assert.equal(wrongMeaning(prompt, draft, labels, target, source), false, draft);
+});
+
+test('all language tables have consistent forms and support both directions', () => {
+  const tables = require('../extension/vocabulary.js');
+  const codes = Object.keys(tables);
+  for (const code of codes) {
+    const entries = tables[code];
+    const seen = new Set();
+    for (const [sense, variants] of Object.entries(entries)) {
+      assert.ok(Object.hasOwn(tables.en, sense));
+      for (const form of variants.split('|')) {
+        assert.ok(form && form === form.trim().normalize('NFC'));
+        assert.ok(!seen.has(form), code + ' repeats ' + form);
+        seen.add(form);
+      }
+    }
+    for (const target of codes) {
+      if (code.split('-')[0] === target.split('-')[0]) continue;
+      const term = (lang, sense) => tables[lang][sense].split('|')[0];
+      const prompt = term(code, 'cat');
+      const answer = term(target, 'cat');
+      const wrong = term(target, 'dog');
+      const bank = [term(target, 'book'), answer];
+      const pair = code + ' to ' + target;
+      assert.equal(mistakeTile(prompt, wrong, bank, target, code), 0, pair);
+      assert.equal(wrongMeaning(prompt, answer, bank, target, code), false, pair);
+      assert.equal(wrongMeaning(prompt, wrong, [...bank, wrong], target, code), false, pair);
+      assert.deepEqual(matchBank(answer, bank, target), [1], pair);
+    }
+  }
+});
