@@ -1141,6 +1141,30 @@
     });
   }
   for (const width of [600, 320]) {
+    await check('Guided typing uses the full bank width at ' + width + ' px', async () => {
+      const { root, options } = render(berries);
+      root.style.maxWidth = width + 'px';
+      root.prepend(make('span', '', 'NEW WORD'));
+      englishBank({ root, options });
+      const label = options.querySelector('span');
+      Object.assign(label.style, { fontSize: '18px', lineHeight: '24px', fontWeight: '500' });
+      await frame();
+      const field = ui().querySelector('textarea');
+      const box = field.getBoundingClientRect();
+      const bank = options.getBoundingClientRect();
+      const css = getComputedStyle(field);
+      assert(Math.abs(box.width - bank.width) <= 1 && Math.abs(box.left - bank.left) <= 1 &&
+        box.top >= bank.bottom, 'The typing field did not span the visible bank');
+      assert(css.fontSize === '18px' && css.lineHeight === '24px' && css.fontWeight === '500',
+        'The field did not follow the tile font');
+      const lines = (field.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / 24;
+      assert(Math.abs(lines - (innerHeight <= 640 ? 2 : 3)) < 0.1, 'Incorrect number of visible lines');
+      for (const control of ui().querySelectorAll('.actions button')) {
+        const button = control.getBoundingClientRect();
+        assert(button.top >= box.bottom && button.left >= box.left - 1 && button.right <= box.right + 1,
+          'A control overlapped or extended beyond the field');
+      }
+    });
     await check('A spelling error leaves all berry tiles in place at ' + width + ' px', async () => {
       const state = render(berries);
       const { root, options } = state;
@@ -1627,6 +1651,49 @@
         Math.abs(root.getBoundingClientRect().height - height) <= 1, 'Returning to typing moved the layout');
       enter(correct, true);
       await submitted(state, correct);
+    });
+  }
+  for (const correct of [true, false]) {
+    await check('Guided typing keeps the bank visible through ' + (correct ? 'correct' : 'incorrect') + ' feedback', async () => {
+      const state = render(library, () => render(choice));
+      englishBank(state);
+      const { root, options, next } = state;
+      root.prepend(make('span', '', 'NEW WORD'));
+      const { lines, selected } = nestAnswer(state);
+      const draft = correct ? library.correct : 'in a shop';
+      await frame();
+      const field = edit(draft);
+      const geometry = () => [lines, options, field].flatMap(el => {
+        const box = el.getBoundingClientRect();
+        return [box.top, box.left, box.width, box.height];
+      });
+      const before = geometry();
+      const stable = () => visible(field) && visible(options) && visible(lines) &&
+        geometry().every((value, i) => Math.abs(value - before[i]) <= 1);
+      const grade = next.onclick;
+      let checks = 0;
+      next.onclick = () => {
+        checks++;
+        if (correct) root.querySelector('[data-recall]').remove();
+      };
+      enter(draft, true);
+      await until(() => checks, 'The typed answer was not submitted');
+      await frame();
+      assert(checks === 1 && state.picks.join(' ') === draft && stable() && field.readOnly,
+        'The answer changed or the layout moved while awaiting the grade');
+      grade();
+      await submitted(state, draft);
+      assert(visible(next) && next.textContent === 'Continue' && visible(options), 'The feedback controls disappeared');
+      if (correct) {
+        assert(stable() && field.value === draft && !visible(ui().querySelector('#check')) &&
+          visible(stage.querySelector('[data-test~="blame-correct"]')), 'The correct answer changed position');
+      } else {
+        assert(!ui() && visible(selected) && visible(stage.querySelector('[data-test~="blame-incorrect"]')),
+          'The native correction was hidden');
+      }
+      next.click();
+      await frame();
+      assert(!field.isConnected && !field.value, 'The graded field survived Continue');
     });
   }
   await check('Manual tiles preserve a guided draft when Check enables one frame late', async () => {

@@ -190,8 +190,18 @@
   function onGuidedTile(event) {
     const s = current;
     const target = event.target;
-    if (!s?.guided || s.busy || !(target instanceof Element) || !s.bank.contains(target) ||
+    if (!s?.guided || !(target instanceof Element) ||
         target.closest('[data-test*="audio"],[data-test*="speaker"]')) return;
+    if (s.busy) {
+      // The bank stays visible during transfer. Allow Recall's own clicks,
+      // but prevent a simultaneous manual pick from changing the answer.
+      if (!s.graded && event.isTrusted && s.root.contains(target) && target.closest(TILE)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
+    if (!s.bank.contains(target)) return;
     const index = s.items.findIndex(el => el.contains(target));
     if (index < 0 || disabled(s.items[index]) || !isCurrent(s) ||
         (!s.carried && !disabled(s.next)) || label(s.items[index], index, true) !== s.labels[index]) return;
@@ -680,6 +690,10 @@
   }
 
   function placeEditor(s) {
+    if (s.guided) {
+      s.root.append(s.host);
+      return;
+    }
     // Replace the answer area in the same slot. Appending at the end of
     // the challenge leaves a gap when a shared wrapper reserves space.
     const height = s.root.getBoundingClientRect().height;
@@ -786,7 +800,7 @@
     const panel = node('section');
     panel.setAttribute('aria-label', 'Recall');
     const input = node('textarea');
-    input.rows = d.guided ? 1 : d.bank ? 3 : 2;
+    input.rows = d.bank ? 3 : 2;
     input.value = '';
     const heading = clean(d.root.querySelector(HEADER)?.textContent || '');
     const target = d.bank && instructions[0][1].exec(heading)?.[1];
@@ -863,9 +877,7 @@
     }
 
     if (d.bank) {
-      // Guided practice keeps the bank visible and its layout untouched.
-      if (d.guided) d.root.append(host);
-      else placeEditor(s);
+      placeEditor(s);
     } else {
       // Replace the group if it contains just the options. Otherwise hide
       // each option separately, leaving the prompt and audio accessible.
@@ -943,7 +955,7 @@
       if (!await until(s, () => {
         const updated = s.root.querySelector(BANK);
         if (!updated) return false;
-        if (updated !== bank) mask(s, updated);
+        if (!s.guided && updated !== bank) mask(s, updated);
         const items = available(updated);
         return items.length === remaining.length &&
           items.filter(el => label(el, 0, true) === expected).length === count;
@@ -1157,8 +1169,13 @@
     s.show.disabled = s.send.disabled = true;
     try {
       if (s.bank) {
-        // Prevent manual picks racing the typed transfer.
-        if (s.guided) mask(s, s.bank);
+        // An empty selection can grow a new row on the first click. Keep
+        // the existing answer lines and visible tiles in their own slots.
+        if (s.guided) {
+          const selected = s.root.querySelector(SELECTED);
+          if (selected && !selected.getBoundingClientRect().height &&
+              !selected.contains(s.bank) && answerOnly(selected)) mask(s, selected);
+        }
         if (!await selectBank(s, indices)) return;
       } else {
         const choice = fresh.items[indices[0]];
@@ -1207,7 +1224,7 @@
         setTimeout(() => { if (pattern === attempt) pattern = null; }, 3000);
       }
       s.next.click();
-      if (s.bank && !s.guided) {
+      if (s.bank) {
         // Check, the feedback shell, and the grade can arrive in separate
         // frames. Keep the editor until a verdict, with a bounded fallback.
         s.submitted = true;
@@ -1243,7 +1260,7 @@
       return;
     }
     // A lesson can reuse its answer wrapper for a keyboard or prompt.
-    if (current?.bank && !current.guided) {
+    if (current?.bank) {
       for (const element of current.masked) {
         if (element.isConnected && answerOnly(element)) continue;
         element.removeAttribute('data-recall-hide');
@@ -1294,7 +1311,7 @@
           current.host.setAttribute('data-recall-graded', '');
           current.shadow.activeElement?.blur();
         }
-        hideBank(current);
+        if (!current.guided) hideBank(current);
         return;
       }
       unmount();
@@ -1538,10 +1555,12 @@
     ':host([data-recall="bank"]) #check{width:150px;max-width:100%;margin-inline-start:auto}',
     '@container (max-width:360px){:host([data-recall="bank"]) #check{width:auto!important;padding-inline:12px}}',
     '@media(max-height:640px){section{gap:6px}textarea{min-height:65px;height:82px;padding:8px 12px}:host([data-recall="bank"]) textarea{height:clamp(68px,16vh,100px)}}',
-    ':host([data-recall="guided"]) section{flex-flow:row wrap;align-items:center}',
-    ':host([data-recall="guided"]) textarea{flex:1 1 180px;min-width:0;min-height:48px;height:48px;padding:10px 12px;font-size:18px;line-height:24px}',
-    ':host([data-recall="guided"]) .actions{min-width:0;justify-content:flex-end;margin-inline-start:auto}',
-    ':host([data-recall="guided"]) :is(#accents,#message){flex:1 0 100%}'
+    // Keep the controls below the field. Size it in lines of the tile font
+    // so typing, wrapping, and feedback never change the panel height.
+    ':host([data-recall="guided"]) textarea{min-width:0;min-height:0;height:calc(3lh + 24px);padding:10px 12px;background:var(--surface);border-radius:10px}',
+    ':host([data-recall="guided"]) #check{max-width:100%;margin-inline-start:auto}',
+    '@container (max-width:360px){:host([data-recall="guided"]) #check{width:auto!important;padding-inline:12px}}',
+    '@media(max-height:640px){:host([data-recall="guided"]) section{gap:4px}:host([data-recall="guided"]) textarea{height:calc(2lh + 16px);padding-block:6px}}'
   ].join('\n');
 
   function start() {
