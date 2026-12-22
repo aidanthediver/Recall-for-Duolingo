@@ -1104,6 +1104,16 @@
     root.querySelector('h1').textContent = 'Write this in English';
     for (const tile of options.children) tile.querySelector('span').lang = 'en';
   }
+  await check('A missing space uses each article once and shows the correction', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Una figlia e una sorella.',
+      items: ['daughter', 'a', 'sister', 'and', 'a', 'mother'], correct: 'a daughter and a sister'
+    }, englishBank);
+    enter('a daughter anda sister', true);
+    await submitted(state, 'a daughter and a sister');
+    assert(state.picks.length === 5 && notice(state.root)?.textContent.includes('“anda” to “and a”'),
+      'The missing space was not explained');
+  });
   await check('A duplicated letter is corrected once and shown with the result', async () => {
     const state = await start({
       type: 'translate', prompt: 'una fragola',

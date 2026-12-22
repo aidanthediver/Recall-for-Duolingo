@@ -941,15 +941,15 @@
       return;
     }
     const draft = s.input.value;
+    // A tile (often a place name) can carry the source language. Use the
+    // explicit target for matching without relaxing strict grading checks.
+    const target = s.bank && headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
+    const matchLang = target === 'en' ? 'en' : s.lang;
     let matchedLabels = s.labels;
     let phrase;
     let indices;
     if (s.bank) {
       const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
-      // A tile (often a place name) can carry the source language. Use the
-      // explicit target for matching without relaxing strict grading checks.
-      const target = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
-      const matchLang = target === 'en' ? 'en' : s.lang;
       indices = RecallMatch.matchBank(draft, s.labels, matchLang);
       let spaced;
       if (!indices) {
@@ -982,7 +982,7 @@
     }
     const number = !indices && RecallMatch.numberMatch(draft, s.labels, s.lang, !!s.bank);
     if (number) indices = number.indices;
-    const typo = !indices && RecallMatch.typoMatch(draft, s.labels, s.lang, !!s.bank);
+    const typo = !indices && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
     const mistake = !indices && trusted && vocabularyMistake(s, draft);
     if (mistake) {
