@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const base = path.join(__dirname, '..', 'extension');
 const source = name => readFileSync(path.join(base, name), 'utf8');
+const options = ['translations', 'guided', 'choices', 'contractions', 'typos', 'grammar', 'synonyms'];
 
 async function openPopup(fail, initial = {}) {
   const controls = {};
@@ -23,7 +24,7 @@ async function openPopup(fail, initial = {}) {
     };
   }
   for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved',
-    'review', 'forget-all', 'personalised', 'clear-hints']) {
+    'review', 'forget-all', 'hints', 'personalised', 'paused', 'clear-hints', ...options]) {
     assert.ok(source('popup.html').includes('id="' + key + '"'));
     controls[key] = element();
   }
@@ -52,6 +53,23 @@ test('toolbar loads saved preferences and saves only the changed setting', async
   await controls.accents.change();
   assert.deepEqual(writes, [{ accents: false }]);
   assert.equal(controls.accents.disabled, false);
+});
+
+test('exercise types and matching preferences default on and persist independently', async () => {
+  const { controls, writes, values } = await openPopup(false);
+  for (const key of options) {
+    assert.equal(controls[key].checked, true, key);
+    assert.equal(controls[key].disabled, false, key);
+    controls[key].checked = false;
+    await controls[key].change();
+    assert.deepEqual(writes.at(-1), { [key]: false });
+  }
+  const reopened = await openPopup(false, values);
+  for (const key of options) assert.equal(reopened.controls[key].checked, false, key);
+  reopened.changed({ grammar: {}, choices: { newValue: true } }, 'local');
+  assert.equal(reopened.controls.grammar.checked, true);
+  assert.equal(reopened.controls.choices.checked, true);
+  assert.equal(reopened.controls.typos.checked, false);
 });
 
 test('skipping clear vocabulary mistakes is opt-in and reversible', async () => {
@@ -124,6 +142,37 @@ test('failed deletion leaves saved corrections visible', async () => {
 
 const hintModel = [['ab39c517e2a1cd45', 3]];
 
+test('word hints pause personalisation without changing unrelated preferences', async () => {
+  const { controls, values, writes } = await openPopup(false, {
+    learning: true, strict: true, personalised: true, hintModel, edits: [edit]
+  });
+  assert.equal(controls.hints.checked, true);
+  assert.equal(controls.personalised.disabled, false);
+  controls.hints.checked = false;
+  await controls.hints.change();
+  assert.deepEqual(writes, [{ hints: false }]);
+  assert.equal(controls.personalised.disabled, true);
+  assert.equal(controls.personalised.checked, true);
+  assert.equal(controls.paused.hidden, false);
+  assert.match(controls.status.textContent, /paused/);
+  const reopened = await openPopup(false, values);
+  assert.equal(reopened.controls.personalised.disabled, true);
+  assert.equal(reopened.controls['clear-hints'].disabled, false);
+  await reopened.controls['clear-hints'].click();
+  assert.equal(reopened.controls.hints.focused, true);
+  assert.equal(reopened.values.hintModel.length, 0);
+  assert.deepEqual(reopened.values.edits, [edit]);
+  reopened.controls.hints.checked = true;
+  await reopened.controls.hints.change();
+  assert.equal(reopened.controls.personalised.disabled, false);
+  assert.equal(reopened.controls.paused.hidden, true);
+  for (const key of ['strict', 'learning', 'personalised']) assert.equal(reopened.values[key], true, key);
+  reopened.changed({ hints: { newValue: false } }, 'local');
+  assert.equal(reopened.controls.personalised.disabled, true);
+  reopened.changed({ hints: {} }, 'local');
+  assert.equal(reopened.controls.personalised.disabled, false);
+});
+
 test('personalised hints start off and pausing retains this profile’s history', async () => {
   const { controls, values, writes, changed } = await openPopup(false, { learning: true });
   const clear = controls['clear-hints'];
@@ -163,6 +212,10 @@ test('clearing paused hints resets the generation and keeps corrections intact',
 test('failed hint updates preserve the previous setting and allow another reset', async () => {
   const { controls, values, writes } = await openPopup(true, { personalised: true, hintModel });
   const clear = controls['clear-hints'];
+  controls.hints.checked = false;
+  await controls.hints.change();
+  assert.equal(controls.hints.checked, true);
+  assert.equal(controls.personalised.disabled, false);
   controls.personalised.checked = false;
   await controls.personalised.change();
   assert.equal(controls.personalised.checked, true);

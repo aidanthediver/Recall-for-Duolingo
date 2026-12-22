@@ -99,6 +99,12 @@ test('saving honours consent, clears stale counts and never saves raw answers', 
   assert.equal(writes.length, 1);
   assert.deepEqual(active(data), train([], market, 'There is a market'));
   assert.doesNotMatch(JSON.stringify(writes), /mercato|market|there/i);
+  data.hints = false;
+  assert.deepEqual(active(data), []);
+  await save(local, context('C’è un ponte'), 'There is a bridge', 'new');
+  assert.equal(writes.length, 1);
+  data.hints = true;
+  assert.ok(active(data).length);
   data.personalised = false;
   assert.deepEqual(active(data), []);
 });

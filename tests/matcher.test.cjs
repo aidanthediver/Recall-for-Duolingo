@@ -506,6 +506,56 @@ test('agreement and affirmative matching reject uncertain meanings and malformed
   }
 });
 
+test('literal answers survive every setting and mixed rewrites require each enabled rule', () => {
+  const allOff = { contractions: false, grammar: false, synonyms: false };
+  const text = 'Oh, we’re buying shrimps!';
+  const alternative = ['Ah we are buying shrimp'];
+  for (const match of [matchChoice, matchBank]) {
+    assert.deepEqual(match(text, ["Oh we're buying shrimps"], 'en', allOff), [0]);
+    assert.deepEqual(match(text, alternative, 'en'), [0]);
+    for (const key of Object.keys(allOff)) {
+      assert.equal(match(text, alternative, 'en', { [key]: false }), null, key);
+    }
+    assert.deepEqual(match('Oh, I know', ['Ah I know'], 'en', { ...allOff, synonyms: true }), [0]);
+    assert.deepEqual(match('grapefruits', ['grapefruit'], 'en', { ...allOff, grammar: true }), [0]);
+    assert.deepEqual(match('theres a market', ["There's a market"], 'en', { ...allOff, contractions: true }), [0]);
+    assert.equal(match('theres a market', ["There's a market"], 'en', allOff), null);
+    assert.equal(match('there is a market', ["There's a market"], 'en', allOff), null);
+    assert.equal(match('cest', ["c'est"], 'fr', { contractions: false }), null);
+  }
+});
+
+test('question, article and preposition suggestions respect disabled rules on every pass', () => {
+  const noGrammar = { grammar: false };
+  const school = ['Do', 'you', 'study', 'at', 'a', 'school'];
+  assert.equal(matchBank('one apple', ['an apple'], 'en', noGrammar), null);
+  assert.equal(suggestBank('one apple', ['an apple'], 'en', false, noGrammar), null);
+  assert.equal(suggestBank('You study at a school', school, 'en', true, noGrammar), null);
+  assert.equal(suggestBank('Do you study in a school?', school, 'en', false, noGrammar), null);
+  assert.equal(suggestBank('They’re ready.', ['they are', 'ready'], 'en', false, noGrammar), 'They are ready.');
+  for (const [draft, labels] of [
+    ['We’re studying in a school', ['We are studying', 'at a school']],
+    ['You know it’s here?', ['Do you know', 'it is here']]
+  ]) {
+    assert.ok(suggestBank(draft, labels, 'en'));
+    assert.equal(suggestBank(draft, labels, 'en', false, { contractions: false }), null);
+  }
+});
+
+test('acknowledgements, agreement and contractions can be switched independently', () => {
+  const bank = ['Sure', 'there', 'are', 'strawberries'];
+  const indices = [0, 1, 2, 3];
+  for (const key of ['contractions', 'grammar', 'synonyms']) {
+    assert.equal(phraseMatch('Of course, theres strawberries', bank, 'en', { [key]: false }), null, key);
+  }
+  assert.deepEqual(phraseMatch('Sure, there is strawberries', bank, 'en', { synonyms: false, contractions: false }),
+    { indices, agreement: true });
+  assert.deepEqual(phraseMatch('Certainly there are strawberries', bank, 'en', { grammar: false, contractions: false }),
+    { indices, agreement: false });
+  assert.equal(phraseMatch('Certainly there’re strawberries', bank, 'en', { contractions: false }), null);
+  assert.equal(phraseMatch('Sure, there’s strawberries', bank, 'en', { contractions: false }), null);
+});
+
 test('one repeated letter or adjacent swap can recover a complete answer', () => {
   const labels = Object.freeze(['of course', 'strawberry', 'now', 'a']);
   for (const word of ['strawberryy', 'sstrawberry', 'strawwberry', 'strawberrry', 'strwaberry']) {

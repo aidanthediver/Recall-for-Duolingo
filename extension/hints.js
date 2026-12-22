@@ -312,15 +312,17 @@
 
   // A reset invalidates pending observations, including those from another
   // tab. Do not load stale counts if a write crosses a reset.
-  const defaults = { hintModel: [], hintEpoch: '', hintGeneration: '', personalised: false, enabled: true };
+  const defaults = {
+    hintModel: [], hintEpoch: '', hintGeneration: '', personalised: false, enabled: true, hints: true
+  };
   function active(settings) {
-    return settings.enabled === true && settings.personalised === true &&
+    return settings.enabled === true && settings.hints !== false && settings.personalised === true &&
       settings.hintEpoch === settings.hintGeneration ? settings.hintModel : [];
   }
 
   async function save(local, context, answer, generation) {
     const stored = await local.get(defaults);
-    if (!stored.enabled || stored.personalised !== true || generation !== stored.hintGeneration) return;
+    if (!stored.enabled || stored.hints === false || stored.personalised !== true || generation !== stored.hintGeneration) return;
     const previous = active(stored);
     const next = train(previous, context, answer);
     if (next === previous) return;
