@@ -1217,6 +1217,20 @@
       for (const incoming of shown) hold(incoming);
       return;
     }
+    // Reusing the same lesson can detach the editor mid-draft. Retain the
+    // field and its selection only when the entire question still matches.
+    if (current?.bank && !current.guided && !current.busy && current.root === root &&
+        !current.host.isConnected) {
+      const button = document.querySelector(NEXT);
+      const live = current.carried ? selectionDescriptor(current, button) : disabled(button) && descriptor(root);
+      if (live && live.key === current.key && live.lang === current.lang && !live.guided &&
+          sameWords(live.carried, current.carried)) {
+        placeEditor(current);
+        if (document.activeElement === document.body && !document.querySelector('[aria-modal="true"]')) {
+          current.input.focus({ preventScroll: true });
+        }
+      }
+    }
     if (current && (current.root !== root || !current.host.isConnected)) unmount();
     if (current?.busy) {
       if (current.bank && !current.guided && current.prompt === promptKey(root)) hideBank(current);
