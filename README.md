@@ -39,4 +39,6 @@ Open `tests/browser.html` for offline practice and checks. Live compatibility is
 
 Run `node --test` with Node.js 24. On Linux, run `python3 tests/browser_check.py` with Chrome or Chromium for automated lesson checks.
 
+Build with `python3 build.py` or `py build.py` (Python 3.9+). The versioned ZIP in `dist` contains only the extension.
+
 Recall is independent of Duolingo.
