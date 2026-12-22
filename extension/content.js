@@ -1,0 +1,1137 @@
+(() => {
+  'use strict';
+
+  // Work entirely with the exercise and its normal controls. No session data,
+  // private APIs, answer keys, or page-world scripts are needed.
+  const BANK = '[data-test="word-bank"]';
+  const ROOT = '[data-test~="challenge"]';
+  const TILE = '[data-test$="challenge-tap-token"],button[data-test*="challenge-tap-token-"]:not([data-test$="-text"])';
+  const TILE_TEXT = '[data-test="challenge-tap-token-text"]';
+  const OPTION = '[data-test="challenge-choice-card"],[data-test="challenge-choice"],[data-test="challenge-judge-text"]';
+  const HEADER = '[data-test="challenge-header"],[data-test="challenge-instruction"],h1,h2,[role="heading"]';
+  const SENTENCE = '[data-test="hint-sentence"],[data-test="challenge-prompt"],[data-test="hint-token"]';
+  const BADGE = /^new (?:words?|phrases?|grammar|concepts?|structures?|patterns?)$/i;
+  const NEW_TAG = /(?:^|[\s_-])new[-_ ]?(?:words?|phrases?|grammar|concepts?|structures?|patterns?)(?:$|[\s_-])/i;
+  const NATIVE = 'textarea,input:not([type]),input[type="text"],[contenteditable="true"],[role="textbox"]';
+  const MODE_BUTTON = '[data-test="player-toggle-keyboard"],[data-test="player-toggle-word-bank"],[data-test="player-toggle-wordbank"]';
+  const NEXT = '[data-test="player-next"]';
+  const FEEDBACK = '[data-test~="blame"],[data-test*="blame-correct"],[data-test*="blame-incorrect"],[data-test="player-feedback"]';
+  const DISABLED = ':disabled,[disabled],[aria-disabled="true"],[inert]';
+  const PICKED = '[aria-checked="true"],[aria-selected="true"],[aria-pressed="true"]';
+  // A fixed layout per language avoids giving away the hidden words.
+  const keyboards = new Map(Object.entries({
+    it: 'àèéìòù', es: 'áéíóúüñ¿¡', fr: 'àâæçéèêëîïôœùûüÿ', de: 'äöüß',
+    pt: 'áàâãçéêíóôõú', ca: 'àçèéíïòóúü·', ro: 'ăâîșț', tr: 'çğıiöşü',
+    nl: 'áéèëïöü', sv: 'åäö', fi: 'äöå', no: 'æøå', nb: 'æøå', nn: 'æøå', da: 'æøå',
+    is: 'áéíóúýðþæö', ga: 'áéíóú', cy: 'âêîôûŵŷ', gd: 'àèìòù', pl: 'ąćęłńóśźż',
+    cs: 'áčďéěíňóřšťúůýž', sk: 'áäčďéíĺľňóôŕšťúýž', hu: 'áéíóöőúüű', hr: 'čćđšž',
+    sl: 'čšž', et: 'äöõüšž', lt: 'ąčęėįšųūž', lv: 'āčēģīķļņšūž', eo: 'ĉĝĥĵŝŭ',
+    el: 'άέήίόύώϊϋΐΰ', vi: 'ăâđêôơư', haw: 'āēīōūʻ', mi: 'āēīōū'
+  }));
+  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false, edits: [] };
+  const store = globalThis.chrome?.storage;
+  const settings = { ...defaults };
+  let settingsReady = !store?.local;
+  const arrivals = new WeakMap();
+  const pending = new Set();
+  let correction = null;
+  let answerNote = null;
+  let current = null;
+  let skipped = null;
+  let nativeAttempt = null;
+  let manualMode = null;
+  let scheduled = false;
+  let enterHeld = false;
+
+  const all = (root, selector) => Array.from(root.querySelectorAll(selector));
+  const disabled = el => !el || el.matches(DISABLED);
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const visible = el => el && el.isConnected && el.getClientRects().length > 0 &&
+    getComputedStyle(el).visibility !== 'hidden';
+  const feedback = () => all(document, FEEDBACK).some(visible);
+  const clean = value => value.replace(/\s+/gu, ' ').trim();
+  const node = (tag, text) => {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    return element;
+  };
+
+  function label(el, index, isBank, separate = false) {
+    const pieces = isBank ? all(el, TILE_TEXT).filter(part =>
+      !part.parentElement.closest(TILE_TEXT) && !part.closest('[hidden],kbd,svg,[data-test*="shortcut"]')) : [];
+    const specific = isBank ? pieces[0] : el.querySelector(
+      '[data-test="challenge-judge-text"],[data-test="challenge-choice-text"],[data-test="challenge-choice-card-text"]');
+    // Read only text. Cloning cards could also clone images with remote URLs.
+    const fragments = [];
+    function readText(parent) {
+      for (const child of parent.childNodes) {
+        if (child.nodeType === 3) {
+          fragments.push({ text: child.textContent, parent });
+        } else if (child.nodeType === 1 && child.matches('br')) {
+          fragments.push({ text: ' ', parent });
+        } else if (child.nodeType === 1 &&
+          !child.matches('kbd,svg,rt,rp,script,style,[hidden],[data-test*="shortcut"],[data-test*="keycap"]')) {
+          readText(child);
+        }
+      }
+    }
+    // A single button may contain one labelled element per word. Keep
+    // every part in order, without changing the number of clickable tiles.
+    if (pieces.length) {
+      for (const part of pieces) {
+        if (fragments.length) fragments.push({ text: ' ', parent: el });
+        readText(part);
+      }
+    } else readText(specific || el);
+    if (!specific && !isBank && !el.querySelector('kbd,[data-test*="shortcut"],[data-test*="keycap"]')) {
+      // Many layouts put a separate numbered shortcut before or after the
+      // text. Keep numerals in the actual answer (e.g. "1 litro").
+      const leaves = fragments.filter(x => clean(x.text));
+      for (const edge of [leaves[0], leaves[leaves.length - 1]]) {
+        if (leaves.length > 1 && edge.parent !== el && edge.parent.matches('span,div,small,b') &&
+            clean(edge.text) === String(index + 1) &&
+            !leaves.some(other => other !== edge && edge.parent.contains(other.parent))) {
+          edge.text = '';
+          break;
+        }
+      }
+    }
+    const raw = fragments.map(x => x.text).join('');
+    if (!isBank) return clean(raw);
+    const text = clean(raw.replace(/\u200b/gu, ' '));
+    // An accessible label can supply missing spaces, never different words.
+    const spoken = clean(el.getAttribute('aria-label') || specific?.getAttribute('aria-label') || '');
+    if (spoken.includes(' ') && !text.includes(' ') &&
+        spoken.replaceAll(' ', '') === text) return spoken;
+    if (separate && fragments.length > 1) {
+      const words = fragments.map(x => clean(x.text)).filter(Boolean);
+      // Some designs put each letter in a separate span for styling.
+      if (words.some(part => /\p{L}{2}/u.test(part)) &&
+          words.every(part => /^\p{L}[\p{L}\p{M}’'\- ]*$/u.test(part))) return words.join(' ');
+    }
+    return text;
+  }
+
+  function tiles(bank) {
+    const found = all(bank, TILE);
+    const controls = found.length ? found : all(bank, 'button,[role="button"]');
+    return controls.filter(el => !el.parentElement?.closest(TILE) && !el.matches('[data-test*="audio"],[data-test*="speaker"]'));
+  }
+
+  function choices(root) {
+    let items = all(root, OPTION);
+    if (!items.length) items = all(root, '[role="radiogroup"] [role="radio"]');
+    const controls = items.map(el => {
+      const control = el.closest('button,[role="radio"],label');
+      if (control && root.contains(control)) return control;
+      return el;
+    });
+    const unique = [...new Set(controls)];
+    return unique.filter(el => !unique.some(other => other !== el && other.contains(el)));
+  }
+
+  const available = bank => tiles(bank).filter(el => !disabled(el) && !el.matches(PICKED));
+
+  // The prompt can change in place while the page keeps its outer elements.
+  function promptKey(root) {
+    const hints = all(root, HEADER + ',[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    return [root.getAttribute('data-test'), ...hints.map(el => clean(el.textContent))].join('\n');
+  }
+
+  // A manual switch belongs to this question even if the site rebuilds the
+  // question and footer. Compare only the prompt, never the typed answer.
+  function questionText(root) {
+    const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    return clean(line?.textContent || '');
+  }
+
+  function manualQuestion(root) {
+    if (!manualMode) return false;
+    const text = questionText(root);
+    if (text && manualMode.text) return text === manualMode.text;
+    const heading = clean(root.querySelector(HEADER)?.textContent || '');
+    return !heading || !manualMode.heading || heading === manualMode.heading;
+  }
+
+  function onModeClick(event) {
+    if (!settings.enabled || !(event.target instanceof Element)) return;
+    const toggle = event.target.closest(MODE_BUTTON) || event.target.closest('button,[role="button"]');
+    if (!toggle || disabled(toggle)) return;
+    const roots = all(document, ROOT).filter(visible);
+    if (roots.length !== 1 || feedback()) return;
+    const [root] = roots;
+    // Recall can request a keyboard only while there is no native field.
+    // A switch from a visible native field is always the learner's choice.
+    if (!all(root, NATIVE).some(visible)) return;
+    if (!toggle.matches(MODE_BUTTON) && ![toggle.textContent, toggle.getAttribute('aria-label'), toggle.title]
+      .some(value => /^use (?:the )?word bank$/i.test(clean(value || '')))) return;
+    manualMode = { text: questionText(root), heading: clean(root.querySelector(HEADER)?.textContent || '') };
+    nativeAttempt = null;
+  }
+
+  // In guided practice, clicks edit the same draft as the keyboard. Only
+  // Check transfers it to the lesson. Native mode and our transfer clicks
+  // bypass this handler.
+  function onGuidedTile(event) {
+    const s = current;
+    const target = event.target;
+    if (!s?.guided || s.busy || !(target instanceof Element) || !s.bank.contains(target) ||
+        target.closest('[data-test*="audio"],[data-test*="speaker"]')) return;
+    const index = s.items.findIndex(el => el.contains(target));
+    if (index < 0 || disabled(s.items[index]) || !isCurrent(s) ||
+        !disabled(s.next) || label(s.items[index], index, true) !== s.labels[index]) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const { input } = s;
+    const spaced = label(s.items[index], index, true, true);
+    const tile = spaced.replaceAll(' ', '') === s.labels[index].replaceAll(' ', '') ? spaced : s.labels[index];
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const left = input.value.slice(0, start);
+    const right = input.value.slice(end);
+    const compact = /^(?:ja|zh|yue|th|lo|km|my)(?:-|$)/i.test(s.lang);
+    const space = (a, b) => a && b && !compact && !/[\s(\[{‘'’\-]$/u.test(a) &&
+      !/^[\s,.!?:;)\]}'’\-]/u.test(b) ? ' ' : '';
+    const insert = space(left, tile) + tile + space(tile, right);
+    if (left.length + insert.length + right.length > input.maxLength) {
+      s.message.textContent = 'Shorten your answer.';
+      return;
+    }
+    input.setRangeText(insert, start, end, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus({ preventScroll: true });
+  }
+
+  // Colour is a fallback for the visible NEW WORD badge. Restrict it to
+  // the prompt so purple artwork, buttons and ordinary hints do not count.
+  function purple(colour) {
+    const rgb = /^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(colour);
+    if (!rgb) return false;
+    const [, r, g, b] = rgb.map(Number);
+    return b >= 120 && b - r >= 12 && r - g >= 24;
+  }
+
+  function highlighted(el) {
+    if (!el.textContent.trim() || !visible(el)) return false;
+    const css = getComputedStyle(el);
+    return purple(css.color) ||
+      (css.textDecorationLine?.includes('underline') && purple(css.textDecorationColor)) ||
+      (parseFloat(css.borderBottomWidth) > 0 && purple(css.borderBottomColor));
+  }
+
+  function isBadge(el) {
+    return NEW_TAG.test(el.getAttribute('data-test')) ||
+      BADGE.test(clean(el.getAttribute('aria-label') || '')) ||
+      (!el.closest(SENTENCE) && BADGE.test(clean(el.textContent)));
+  }
+
+  function introduction(root, bank) {
+    if (NEW_TAG.test(root.getAttribute('data-test'))) return true;
+    // Picture identification can be the first exposure, even before the
+    // lesson has rendered its badge. Preserve Duolingo's original cards.
+    if (!bank && (root.querySelector('[data-test="challenge-choice-card"]') ||
+        root.matches('[data-test~="challenge-select"]')) &&
+        all(root, HEADER).some(el => /^which (?:one of these|picture|image) (?:is|means|shows|represents)\b/i.test(clean(el.textContent)))) {
+      return true;
+    }
+    const exclude = BANK + ',' + OPTION + ',[role="radio"],[data-test="selected-tokens"],[data-recall]';
+    for (const el of all(root, 'span,div,strong,b,small,p,h1,h2,h3,[data-test],[aria-label]')) {
+      if (el.closest(exclude)) continue;
+      if (isBadge(el) && visible(el)) return true;
+    }
+    for (const line of all(root, SENTENCE)) {
+      if (line.closest(exclude)) continue;
+      if (highlighted(line) || all(line, 'span,b,strong,u,em,mark,[lang]').some(highlighted)) return true;
+    }
+    return false;
+  }
+
+  function selectedTiles(root) {
+    const area = root.querySelector('[data-test="selected-tokens"]');
+    return area ? tiles(area) : [];
+  }
+
+  // For meaning recognition, replies, and missing words, the alternatives
+  // are part of the question.
+  // Some layouts reuse the same tiles or cards as translation exercises.
+  function keepChoices(root) {
+    const kind = root.getAttribute('data-test') || '';
+    if (/\bchallenge-(?:listen|read|complete|choose|select)?(?:chat|dialog(?:ue)?|conversation|respond|reply|response)/i
+      .test(kind)) return true;
+    if (/\bchallenge-(?:[a-z-]*cloze|fill(?:In)?(?:The)?Blanks?|(?:select|choose)?MissingWord|completeSentence)/i.test(kind) ||
+        root.querySelector('[data-test="challenge-blank"],[data-test="challenge-tap-cloze-blank"]')) return true;
+    return all(root, HEADER).some(el => {
+      if (!visible(el)) return false;
+      const heading = clean(el.textContent);
+      return /^(?:select|choose|pick) (?:the )?(?:(?:correct|right|best) )?meaning\b/i.test(heading) ||
+        /^fill (?:in )?(?:(?:the|this|these|a) )?(?:blanks?|gaps?)\b/i.test(heading) ||
+        /^(?:select|choose|pick|supply) (?:the )?missing (?:words?|phrases?)\b/i.test(heading) ||
+        /^complete (?:the |this )?sentences?\b/i.test(heading) ||
+        /^(?:complete|continue|finish) (?:the |this )?(?:chat|conversation|dialog(?:ue)?)\b/i.test(heading) ||
+        /^(?:choose|select|pick) (?:the |a )?(?:(?:best|correct|right|appropriate) )?(?:reply|response)\b/i.test(heading) ||
+        /^(?:how (?:do|would) you (?:reply|respond)|what would you say next)\b/i.test(heading);
+    });
+  }
+
+  function controls(root) {
+    const kind = root.getAttribute('data-test') || '';
+    if (/challenge-(?:match|listenMatch|listenTapMatch|pair|speak|tapCompleteTable|completeTable|multiSelect|selectMultiple)/i.test(kind) ||
+        root.querySelector('[role="checkbox"],input[type="checkbox"],[aria-multiselectable="true"]')) return null;
+    if (keepChoices(root) || all(root, NATIVE).some(visible)) return null;
+    const banks = all(root, BANK);
+    if (banks.length > 1) return null;
+    const bank = banks[0];
+    const items = bank ? tiles(bank) : choices(root);
+    if ((!bank && !items.length) || items.length > 100 || items.some(el => el.matches(PICKED))) return null;
+    if (bank && (selectedTiles(root).length ||
+        all(root, TILE).some(el => !bank.contains(el) && visible(el)))) return null;
+    const guided = introduction(root, bank);
+    if (guided) {
+      if (!bank) return null;
+      const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+      // A single new term is an introduction even if it uses tiles.
+      if (line && all(line, '[data-test="hint-token"]').length <= 1 &&
+          /^\p{L}[\p{L}\p{M}’'-]*[.!?]?$/u.test(clean(line.textContent))) return null;
+    }
+    return { bank, items, guided };
+  }
+
+  // Some banks omit lang. Resolve only the target in a recognised instruction,
+  // never the learner's interface language or a guess based on the choices.
+  const instructions = [
+    ['en', /^write this in (.+)$/iu],
+    ['es', /^escribe esto en (.+)$/iu],
+    ['fr', /^écris (?:ceci|cela|ça) en (.+)$/iu],
+    ['de', /^schreib(?:e)? (?:dies|das) auf (.+)$/iu],
+    ['pt', /^escreva (?:isto|isso) em (.+)$/iu],
+    ['it', /^(?:scrivi (?:questo|ciò)|traduci) in (.+)$/iu]
+  ];
+  const names = new Map();
+  function headingLanguage(heading) {
+    if (typeof Intl.DisplayNames !== 'function') return '';
+    for (const [locale, instruction] of instructions) {
+      const target = instruction.exec(heading)?.[1];
+      if (!target) continue;
+      if (!names.has(locale)) {
+        const display = new Intl.DisplayNames(locale, { type: 'language', fallback: 'none' });
+        const codes = new Set([...Object.keys(RecallVocabulary), ...keyboards.keys(), 'nb']);
+        const table = new Map();
+        for (const code of codes) {
+          const name = display.of(code);
+          if (name) table.set(name.toLocaleLowerCase(locale), code);
+        }
+        names.set(locale, table);
+      }
+      return names.get(locale).get(target.toLocaleLowerCase(locale)) || '';
+    }
+    return '';
+  }
+
+  function descriptor(root) {
+    const found = controls(root);
+    if (!found) return null;
+    const { bank, items, guided } = found;
+    if (items.length < (bank ? 1 : 2) || items.some(disabled)) return null;
+    const labels = items.map((el, i) => label(el, i, !!bank));
+    if (labels.some(item => !item || item.length > 500)) return null;
+    // Do not convert sound-only cards whose only text is a shortcut.
+    if (!bank && (labels.every((v, i) => v === String(i + 1)) || new Set(labels).size !== labels.length)) return null;
+    const heading = clean(root.querySelector(HEADER)?.textContent || '');
+    const lang = (items[0].getAttribute('lang') || items[0].querySelector('[lang]')?.getAttribute('lang') ||
+      bank?.getAttribute('lang') || headingLanguage(heading)).trim();
+    const prompt = promptKey(root);
+    return { root, bank, items, labels, lang, prompt, guided,
+      key: JSON.stringify([prompt, !!bank, labels]) };
+  }
+
+  // An exercise, its footer and its typing controls can arrive in separate
+  // frames. Conceal only incoming candidates, never the page or a settled task.
+  function hold(root, switching = false) {
+    if (manualQuestion(root)) return;
+    if (!switching) {
+      if (root === skipped?.root) return;
+      const found = controls(root);
+      if (!found || found.guided) return;
+    }
+    const prompt = promptKey(root);
+    let arrival = arrivals.get(root);
+    if (arrival?.prompt !== prompt) {
+      arrival = { prompt, done: false };
+      arrivals.set(root, arrival);
+      // A missing footer or unsupported layout must not strand the learner.
+      setTimeout(() => {
+        arrival.done = true;
+        if (pending.has(root) && arrivals.get(root) === arrival) schedule();
+      }, 350);
+    }
+    if (!switching && arrival.done) return;
+    root.setAttribute('data-recall-pending', '');
+    pending.add(root);
+  }
+
+  function clearPending() {
+    for (const root of pending) root.removeAttribute('data-recall-pending');
+    pending.clear();
+  }
+
+  function unmount() {
+    const old = current;
+    if (!old) return;
+    current = null;
+    if (old.input) old.input.value = '';
+    old.host.remove();
+    for (const el of old.masked) el.removeAttribute('data-recall-hide');
+    old.next?.removeAttribute('data-recall-footer');
+  }
+
+  function clearSkipped() {
+    skipped?.slot?.remove();
+    skipped = null;
+  }
+
+  function forgetAttempt() {
+    correction?.host?.remove();
+    correction = null;
+  }
+
+  // Keep any correction alongside this question's feedback only. The
+  // lesson still decides whether the submitted option is correct.
+  function reviewAnswer(root) {
+    const n = answerNote;
+    if (!n) return;
+    if (!settings.enabled || n.root !== root || n.prompt !== promptKey(root) ||
+        (n.host && !feedback())) {
+      n.host?.remove();
+      answerNote = null;
+      return;
+    }
+    if (n.host || !feedback()) return;
+    const host = n.host = node('div');
+    host.setAttribute('data-recall-note', '');
+    const shadow = host.attachShadow({ mode: store?.local ? 'closed' : 'open' });
+    const note = node('div');
+    note.setAttribute('role', 'status');
+    shadow.append(node('style', ':host{display:block;margin:10px auto;font:inherit;color:inherit}div{font-size:16px;line-height:1.45;text-align:center}'), note);
+    root.append(host);
+    note.textContent = n.text;
+  }
+
+  // Keep a rejected draft only for this question. A learner can then either
+  // retype the answer or select tiles manually. Never learn just from a click.
+  function rememberAttempt(s, draft) {
+    if (!settings.learning || !store?.local || (s.lang && !/^en(?:-|$)/i.test(s.lang))) return;
+    if (correction?.root === s.root && correction.key === s.key) return;
+    forgetAttempt();
+    correction = { root: s.root, prompt: s.prompt, key: s.key, labels: s.labels, lang: s.lang, draft };
+  }
+
+  function reviewCorrection(root) {
+    const c = correction;
+    if (!c) return;
+    if (!settings.learning || root !== c.root || promptKey(root) !== c.prompt) return forgetAttempt();
+    if (!feedback()) {
+      if (c.host) return forgetAttempt();
+      return;
+    }
+    if (c.host) return;
+    if (all(document, '[data-test~="blame-incorrect"]').some(visible)) return forgetAttempt();
+    // The feedback container may precede the grade by a frame.
+    if (!all(document, '[data-test~="blame-correct"]').some(visible)) return;
+    const selected = root.querySelector('[data-test="selected-tokens"]');
+    const answer = (selected && tiles(selected).map(el => label(el, 0, true)).join(' ')) || c.answer;
+    if (!answer || !RecallMatch.matchBank(answer, c.labels, c.lang)) return forgetAttempt();
+    const edit = RecallLearn.propose(c.draft, answer, c.lang);
+    c.draft = c.answer = '';
+    if (!edit || settings.edits.some(e => e && Object.keys(edit).every(k => e[k] === edit[k]))) {
+      return forgetAttempt();
+    }
+    const host = c.host = node('div');
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const phrase = word => [edit.before, word, edit.after].filter(Boolean).join(' ');
+    const save = node('button', 'Remember “' + phrase(edit.from) + '” → “' + phrase(edit.to) + '”');
+    save.type = 'button';
+    save.id = 'remember';
+    save.addEventListener('click', async event => {
+      if (!event.isTrusted || correction !== c || save.disabled || !settings.learning) return;
+      save.disabled = true;
+      try {
+        const data = await store.local.get({ learning: false, edits: [] });
+        if (correction !== c || !data.learning || !host.isConnected) return;
+        const keep = data.edits.filter(e => e && (e.from !== edit.from ||
+          e.before !== edit.before || e.after !== edit.after));
+        await store.local.set({ edits: [...keep.slice(-49), edit] });
+        save.textContent = 'Remembered on this device';
+      } catch {
+        save.disabled = false;
+        save.textContent = 'Could not save. Try again';
+      }
+    });
+    shadow.append(node('style', panelStyle), save);
+    root.append(host);
+  }
+
+  // Read only typography and the raised edge. Cloning a lesson button would
+  // also copy its label, shortcuts and the attributes used to identify tiles.
+  function controlStyle(d) {
+    const tile = d.bank && d.items[0];
+    const text = getComputedStyle(tile ? tile.querySelector(TILE_TEXT) || tile : d.root);
+    const rgb = text.color.match(/\d+/g)?.slice(0, 3).map(Number);
+    const dark = rgb?.length === 3 && (rgb[0] + 2 * rgb[1] + rgb[2]) > 560;
+    const style = {};
+    for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'color']) {
+      if (text[prop]) style[prop] = text[prop];
+    }
+    style.borderColor = dark ? '#37464f' : '#e5e5e5';
+    if (tile) {
+      const face = getComputedStyle(tile);
+      const edge = parseFloat(face.borderTopWidth) ? face : getComputedStyle(tile, '::before');
+      if (parseFloat(edge.borderTopWidth) && edge.borderTopColor !== 'rgba(0, 0, 0, 0)') {
+        style.borderColor = edge.borderTopColor;
+        style.borderWidth = edge.borderTopWidth;
+        style.borderBottomWidth = edge.borderBottomWidth;
+        if (edge.boxShadow !== 'none') style.boxShadow = edge.boxShadow;
+      }
+      if (parseFloat(face.borderTopLeftRadius)) style.borderRadius = face.borderTopLeftRadius;
+      if (parseFloat(face.paddingLeft)) style.paddingInline = face.paddingLeft;
+      if (face.backgroundColor) style.backgroundColor = face.backgroundColor;
+      const height = tile.getBoundingClientRect().height;
+      if (height >= 40 && height <= 64) style.minHeight = height + 'px';
+    }
+    return { style, dark };
+  }
+
+  function reveal(s, allowReturn = false) {
+    if (s !== current) return;
+    clearSkipped();
+    const entry = skipped = { root: s.root, key: s.key, prompt: s.prompt };
+    const draft = allowReturn ? s.input.value : '';
+    // Hold the same space when switching to tiles, including any accent row.
+    const height = allowReturn && s.guided ? s.host.getBoundingClientRect().height : 0;
+    if (allowReturn && s.bank && draft) rememberAttempt(s, draft);
+    unmount();
+    if (!allowReturn) return;
+    const back = node('button', 'Type instead');
+    back.type = 'button';
+    back.setAttribute('data-recall-return', '');
+    Object.assign(back.style, s.controls.style);
+    entry.back = back;
+    entry.slot = back;
+    if (height > 0) {
+      const slot = entry.slot = node('div');
+      slot.setAttribute('data-recall-slot', '');
+      slot.style.minHeight = height + 'px';
+      slot.append(back);
+    }
+    back.addEventListener('click', () => {
+      if (skipped !== entry || !settings.enabled || !entry.root.isConnected || feedback()) return;
+      const next = document.querySelector(NEXT);
+      const d = descriptor(entry.root);
+      // A manual pick belongs to the learner. Never clear it for them.
+      if (!next || !disabled(next) || d?.key !== entry.key) return;
+      clearSkipped();
+      mount(d, next, draft);
+    });
+    entry.root.append(entry.slot);
+  }
+
+  function mask(s, el) {
+    if (!el || s.masked.has(el)) return;
+    s.masked.add(el);
+    el.setAttribute('data-recall-hide', '');
+  }
+
+  function mount(d, next, draft = '') {
+    arrivals.set(d.root, { prompt: d.prompt, done: true });
+    const host = node('div');
+    host.setAttribute('data-recall', d.guided ? 'guided' : d.bank ? 'bank' : 'choice');
+    host.setAttribute('lang', 'en');
+    // Only the offline demo needs to inspect the field for its simulated lessons.
+    const shadow = host.attachShadow({ mode: store?.local ? 'closed' : 'open' });
+    const controls = controlStyle(d);
+    if (controls.dark) host.setAttribute('data-recall-dark', '');
+    if (controls.style.fontFamily) host.style.fontFamily = controls.style.fontFamily;
+    const s = { ...d, next, host, shadow, controls, masked: new Set(), busy: false };
+    current = s;
+    if (typeof CSSStyleSheet !== 'undefined' && CSSStyleSheet.prototype.replaceSync && 'adoptedStyleSheets' in shadow) {
+      const style = new CSSStyleSheet();
+      style.replaceSync(panelStyle);
+      shadow.adoptedStyleSheets = [style];
+    } else {
+      shadow.append(node('style', panelStyle));
+    }
+    const panel = node('section');
+    panel.setAttribute('aria-label', 'Recall');
+    const input = node('textarea');
+    input.rows = d.guided ? 1 : d.bank ? 3 : 2;
+    input.value = '';
+    input.placeholder = d.guided ? 'Type or click a tile…' : 'Type your answer…';
+    input.setAttribute('aria-label', 'Your answer');
+    input.setAttribute('aria-describedby', 'message');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.spellcheck = false;
+    input.maxLength = 1500;
+    input.dir = 'auto';
+    if (d.lang) input.lang = d.lang;
+    const actions = node('div');
+    actions.className = 'actions';
+    const show = node('button', d.guided ? 'Use tiles only' : 'Show choices');
+    show.type = 'button';
+    show.id = 'reveal';
+    Object.assign(show.style, controls.style);
+    const send = node('button', 'Check');
+    send.type = 'button';
+    send.id = 'check';
+    send.append(node('span', '↵'));
+    send.disabled = true;
+    const message = node('div');
+    message.id = 'message';
+    message.setAttribute('role', 'status');
+    const accents = node('div');
+    accents.id = 'accents';
+    const language = d.lang.toLowerCase().split(/[-_]/)[0];
+    for (const letter of keyboards.get(language) || '') {
+      const key = node('button', letter);
+      key.type = 'button';
+      key.title = 'Insert ' + letter + ' (Shift for capitals)';
+      key.addEventListener('mousedown', event => event.preventDefault());
+      key.addEventListener('click', event => {
+        if (s.busy) return;
+        const capital = letter === 'ß' ? 'ẞ' : letter.toLocaleUpperCase(language);
+        input.setRangeText(event.shiftKey ? capital : letter, input.selectionStart, input.selectionEnd, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      });
+      accents.append(key);
+    }
+    accents.hidden = !settings.accents || !accents.childElementCount;
+    if (d.guided || !d.bank) actions.append(show);
+    actions.append(send);
+    if (d.guided) panel.append(input, actions, accents, message);
+    else panel.append(input, accents, message, actions);
+    shadow.append(panel);
+    Object.assign(s, { input, show, send, message, accents });
+    show.addEventListener('click', () => { if (!s.busy) reveal(s, true); });
+    send.addEventListener('click', event => submit(s, event.isTrusted));
+    input.addEventListener('input', () => {
+      message.textContent = '';
+      send.disabled = s.busy || !input.value.trim();
+      input.removeAttribute('aria-invalid');
+    });
+    if (draft) {
+      input.value = draft;
+      input.dispatchEvent(new Event('input'));
+    }
+    for (const name of ['input', 'beforeinput', 'change', 'paste', 'compositionstart', 'compositionupdate', 'compositionend']) {
+      shadow.addEventListener(name, event => event.stopPropagation());
+    }
+
+    if (d.guided) {
+      // Keep Recall out of the area the lesson measures for its ruled lines.
+      // The return button uses this same position below the native tiles.
+      d.root.append(host);
+    } else if (d.bank) {
+      mask(s, d.bank);
+      mask(s, d.root.querySelector('[data-test="selected-tokens"]'));
+      d.bank.before(host);
+    } else {
+      // Replace the group if it contains just the options. Otherwise hide
+      // each option separately, leaving the prompt and audio accessible.
+      let group = d.items[0].parentElement;
+      while (group && group !== d.root && !d.items.every(el => group.contains(el))) group = group.parentElement;
+      const onlyChoices = group && group !== d.root && !group.querySelector('h1,h2,[data-test="challenge-header"],[data-test="hint-sentence"]') &&
+        group.textContent.replace(/\s/g, '') === d.items.map(el => el.textContent).join('').replace(/\s/g, '');
+      if (onlyChoices) {
+        mask(s, group);
+        group.before(host);
+      } else {
+        for (const el of d.items) mask(s, el);
+        let anchor = d.items[0];
+        while (anchor.parentElement !== d.root && anchor.parentElement) anchor = anchor.parentElement;
+        if (s.masked.has(anchor)) anchor.before(host);
+        else anchor.after(host);
+      }
+    }
+    next.setAttribute('data-recall-footer', '');
+    if (!document.querySelector('[role="dialog"][aria-modal="true"]') &&
+        (!document.activeElement || !document.activeElement.matches(NATIVE))) input.focus({ preventScroll: true });
+  }
+
+  function isCurrent(s) {
+    return current === s && settings.enabled && s.host.isConnected && s.root.isConnected &&
+      visible(s.root) && all(document, ROOT).filter(visible).length === 1 &&
+      promptKey(s.root) === s.prompt && !keepChoices(s.root) && !feedback() &&
+      !all(document, '[role="dialog"][aria-modal="true"]').some(visible);
+  }
+
+  async function until(s, condition, timeout = 900) {
+    const end = performance.now() + timeout;
+    do {
+      if (!isCurrent(s)) return false;
+      if (condition()) return true;
+      await wait(25);
+    } while (performance.now() < end);
+    return false;
+  }
+
+  // Never submit a partial phrase. Confirm each individual change against the
+  // remaining buttons, since React may replace them between clicks.
+  async function selectBank(s, indexes) {
+    const remaining = s.labels.slice();
+    for (const index of indexes) {
+      const bank = s.root.querySelector(BANK);
+      if (!bank || !isCurrent(s)) return false;
+      const fresh = available(bank);
+      const expected = s.labels[index];
+      const target = fresh.find(el => label(el, 0, true) === expected);
+      if (!target || fresh.length !== remaining.length) return false;
+      remaining.splice(remaining.indexOf(expected), 1);
+      const count = remaining.filter(v => v === expected).length;
+      target.click();
+      if (!await until(s, () => {
+        const updated = s.root.querySelector(BANK);
+        if (!updated) return false;
+        if (updated !== bank) mask(s, updated);
+        const items = available(updated);
+        return items.length === remaining.length &&
+          items.filter(el => label(el, 0, true) === expected).length === count;
+      })) return false;
+    }
+    return true;
+  }
+
+  function unavailable(s, draft) {
+    const english = /^en(?:-|$)/i.test(s.lang);
+    const italian = /^it(?:-|$)/i.test(s.lang);
+    const amounts = draft.match(/[\p{L}\p{M}\p{N}'-]+/gu) || [];
+    const words = new Set(s.labels.join(' ').toLowerCase().match(/[\p{L}\p{M}\p{N}'-]+/gu));
+    const missing = amounts.find(word => !words.has(word.toLowerCase()) && (
+      /^\p{N}{1,6}$/u.test(word) ||
+      (english && /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)$/i.test(word)) ||
+      (italian && /^(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)$/i.test(word))));
+    if (missing) return 'Check the quantity “' + missing + '”.';
+    return 'Check spelling and accents.';
+  }
+
+  function vocabularyMistake(s, draft) {
+    if (settings.strict !== true || !s.bank?.isConnected || s.skipRequested ||
+        !s.root.matches('[data-test~="challenge-translate"]') ||
+        s.next !== document.querySelector(NEXT)) return null;
+    const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    if (lines.length !== 1) return null;
+    const [line] = lines;
+    // Never borrow the page's interface language or guess across conflicting
+    // language tags. Use the actual prompt and the current answer bank.
+    const tags = el => [el, ...all(el, '[lang]')].map(item => item.getAttribute('lang')).filter(Boolean);
+    const source = new Set(tags(line).map(RecallMatch.languageKey));
+    const target = new Set([s.lang, ...tags(s.bank)].map(RecallMatch.languageKey));
+    const heading = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
+    if (heading && RecallMatch.languageKey(heading).split('-')[0] !==
+        RecallMatch.languageKey(s.lang).split('-')[0]) return null;
+    if (source.size > 1 || source.has('') || target.size !== 1 || target.has('')) return null;
+    return RecallMatch.contrast(questionText(s.root), draft, s.labels, s.lang, [...source][0]);
+  }
+
+  const skipLabels = new Set([
+    'skip', 'omitir', 'saltar', 'passer', 'überspringen', 'pular', 'salta', 'overslaan',
+    'пропустить', 'пропустити', 'pomiń', 'atla', 'スキップ', '跳过', '跳過', '건너뛰기', 'تخطي'
+  ]);
+  const skipLabel = text => skipLabels.has(clean(text).toLowerCase());
+
+  // If the site shows a disabled or unfamiliar Skip, leave the decision
+  // to the learner. An absent button is handled separately.
+  function skipMistake(s, buttons) {
+    const [skip] = buttons;
+    if (buttons.length !== 1 || !skip.matches('button[data-test="player-skip"]') ||
+        !visible(skip) || disabled(skip) || skip.closest('[inert],[aria-hidden="true"]') ||
+        !skipLabel(skip.textContent) || (skip.hasAttribute('aria-label') && !skipLabel(skip.getAttribute('aria-label'))) ||
+        (skip.getAttribute('role') || 'button') !== 'button' || !isCurrent(s) || selectedTiles(s.root).length ||
+        s.next !== document.querySelector(NEXT) || !disabled(s.next)) return false;
+    const css = getComputedStyle(skip);
+    if (css.pointerEvents === 'none' || css.opacity === '0' ||
+        skip.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+    const footer = skip.closest('footer,[data-test="player-footer"]');
+    let group = footer || skip.parentElement;
+    // Some lesson footers use nested divs. A shared page root is insufficient.
+    if (!footer) {
+      for (let i = 0; i < 2 && group && !group.contains(s.next); i++) group = group.parentElement;
+    }
+    if (!group?.contains(s.next) || group.contains(s.root) || group === document.body) return false;
+    s.skipRequested = true;
+    forgetAttempt();
+    s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = true;
+    setTimeout(() => {
+      if (current !== s) return;
+      s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = false;
+      s.message.textContent = 'Check the lesson controls.';
+      schedule();
+    }, 1200);
+    skip.click();
+    // Duolingo may show feedback or ask for confirmation. Never click again.
+    return true;
+  }
+
+  async function submit(s, trusted) {
+    if (s.busy || !s.input.value.trim() || !isCurrent(s)) return;
+    const fresh = descriptor(s.root);
+    if (!fresh || fresh.key !== s.key || fresh.lang !== s.lang || !s.next.isConnected || !disabled(s.next)) {
+      reveal(s);
+      return;
+    }
+    const draft = s.input.value;
+    let matchedLabels = s.labels;
+    let phrase;
+    let indices;
+    if (s.bank) {
+      const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
+      indices = RecallMatch.matchBank(draft, s.labels, s.lang);
+      let spaced;
+      if (!indices) {
+        // CSS can space adjacent spans without a space in the DOM. Try
+        // their actual boundaries only after checking the original wording.
+        const parts = fresh.items.map((el, i) => label(el, i, true, true));
+        if (parts.some((text, i) => text !== s.labels[i])) {
+          spaced = parts;
+          indices = RecallMatch.matchBank(draft, spaced, s.lang);
+          if (indices) matchedLabels = spaced;
+        }
+      }
+      // Try both readings of a split tile before substituting an acknowledgement.
+      phrase = RecallMatch.phraseMatch(draft, spaced || s.labels, s.lang);
+      if (phrase && (!indices || phrase.agreement)) {
+        indices = phrase.indices;
+        matchedLabels = spaced || s.labels;
+      }
+      if (!indices || (question && /^\s*(?:i|you|we|they)\s/i.test(draft))) {
+        const grammar = RecallMatch.suggestBank(draft, s.labels, s.lang, question);
+        const learned = !indices && settings.learning &&
+          RecallLearn.suggest(draft, s.labels, s.lang, settings.edits);
+        const wording = grammar || learned;
+        if (wording && !(grammar && learned && clean(grammar).toLowerCase() !== clean(learned).toLowerCase())) {
+          indices = RecallMatch.matchBank(wording, s.labels, s.lang);
+        }
+      }
+    } else {
+      indices = RecallMatch.matchChoice(draft, s.labels, s.lang);
+    }
+    const number = !indices && RecallMatch.numberMatch(draft, s.labels, s.lang, !!s.bank);
+    if (number) indices = number.indices;
+    const typo = !indices && RecallMatch.typoMatch(draft, s.labels, s.lang, !!s.bank);
+    if (typo) indices = typo.indices;
+    const mistake = !indices && trusted && vocabularyMistake(s, draft);
+    if (mistake) {
+      const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
+        el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));
+      if (buttons.length) {
+        if (skipMistake(s, buttons)) return;
+      } else if (mistake.index !== null) {
+        // Preserve the mistake for Duolingo to grade. Never repair the
+        // meaning, learn the deliberate miss, or dismiss the feedback.
+        forgetAttempt();
+        indices = [mistake.index];
+      }
+    }
+    if (!indices) {
+      if (s.bank) rememberAttempt(s, draft);
+      s.input.setAttribute('aria-invalid', 'true');
+      s.message.textContent = unavailable(s, draft);
+      s.input.focus({ preventScroll: true });
+      return;
+    }
+    s.busy = true;
+    const originalAction = clean(s.next.textContent);
+    s.input.readOnly = true;
+    s.show.disabled = s.send.disabled = true;
+    try {
+      if (s.bank) {
+        // Prevent manual picks racing the typed transfer.
+        if (s.guided) mask(s, s.bank);
+        if (!await selectBank(s, indices)) return;
+      } else {
+        const choice = fresh.items[indices[0]];
+        const radio = choice.querySelector('[role="radio"],input[type="radio"]');
+        const target = choice.matches('button,[role="radio"],label') ? choice : (radio || choice);
+        if (disabled(target)) return;
+        target.click();
+      }
+      // The same site button becomes Continue. Only click the original,
+      // previously disabled Check button, at most once per user submission.
+      const ready = await until(s, () => s.next.isConnected && !disabled(s.next));
+      if (!ready || !isCurrent(s) || s.next !== document.querySelector(NEXT) ||
+          clean(s.next.textContent) !== originalAction) return;
+      if (s.guided) {
+        const picked = selectedTiles(s.root);
+        if (picked.length && (picked.length !== indices.length ||
+            picked.some((el, i) => {
+              const observed = label(el, i, true);
+              const index = indices[i];
+              return observed !== s.labels[index] && observed !== matchedLabels[index] &&
+                label(el, i, true, true) !== matchedLabels[index];
+            }))) return;
+      }
+      if (correction?.root === s.root && correction.key === s.key) {
+        correction.answer = indices.map(i => matchedLabels[i]).join(' ');
+      }
+      if (number || phrase?.agreement || typo) {
+        let text = 'Recall used “there are” because the noun is plural.';
+        if (typo) {
+          text = 'Recall corrected “' + typo.from + '” to “' + typo.to + '”.';
+        } else if (number) {
+          const [from, to] = number.fromPlural ? ['plural', 'singular'] : ['singular', 'plural'];
+          text = 'You typed “' + number.from + '” (' + from + '). Recall used “' + number.to + '” (' + to + ').';
+        }
+        const pendingNote = answerNote = { root: s.root, prompt: s.prompt, text };
+        setTimeout(() => {
+          if (answerNote === pendingNote && !pendingNote.host) answerNote = null;
+        }, 3000);
+      }
+      s.next.click();
+      await until(s, () => !s.next.isConnected, 1200);
+    } catch (error) {
+      console.warn('Recall could not transfer the complete answer.', error.name);
+    } finally {
+      // If the page changed mid-selection, return control for manual review.
+      // Do not retry clicks, submit a second time, or advance the lesson.
+      if (current === s) reveal(s);
+      schedule();
+    }
+  }
+
+  function reconcile() {
+    clearPending();
+    if (manualMode && (!settings.enabled || feedback())) manualMode = null;
+    if (!settings.enabled) {
+      reviewAnswer(null);
+      unmount();
+      clearSkipped();
+      forgetAttempt();
+      nativeAttempt = null;
+      return;
+    }
+    const shown = all(document, ROOT).filter(visible);
+    const root = shown.length === 1 ? shown[0] : null;
+    reviewAnswer(root);
+    // Duolingo may animate both questions together. Keep the outgoing
+    // controls masked until its replacement is the sole visible exercise.
+    if (shown.length > 1 && current && shown.includes(current.root) && current.host.isConnected) {
+      for (const incoming of shown) if (incoming !== current.root) hold(incoming);
+      return;
+    }
+    // A lesson can reuse the same container with a tile already selected.
+    // Release the previous field and draft even if Check is already enabled.
+    if (root && manualMode && !manualQuestion(root)) manualMode = null;
+    const previous = current || skipped || correction || nativeAttempt;
+    if (root && (manualMode || (previous && keepChoices(root)))) {
+      unmount();
+      clearSkipped();
+      forgetAttempt();
+      nativeAttempt = null;
+      return;
+    }
+    reviewCorrection(root);
+    if (!settingsReady || !root || feedback()) {
+      unmount();
+      clearSkipped();
+      if (!nativeAttempt?.root.isConnected) nativeAttempt = null;
+      for (const incoming of shown) hold(incoming);
+      return;
+    }
+    if (current && (current.root !== root || !current.host.isConnected)) unmount();
+    if (current?.busy) return;
+    if (skipped && (skipped.root !== root || skipped.prompt !== promptKey(root))) clearSkipped();
+    const next = document.querySelector(NEXT);
+    const ready = next && disabled(next);
+    if (current?.guided && current.prompt === promptKey(root) && !all(root, NATIVE).some(visible) &&
+        (selectedTiles(root).length || (next && !disabled(next)) ||
+          current.items.some(el => el.isConnected && (disabled(el) || el.matches(PICKED))))) {
+      // Duolingo may move a tile before it enables Check.
+      reveal(current, true);
+      return;
+    }
+    const d = ready && descriptor(root);
+    if (d && correction && correction.key !== d.key) forgetAttempt();
+    if (skipped?.back) {
+      const back = skipped.back;
+      if (all(root, NATIVE).some(visible) || (!root.querySelector(BANK) && introduction(root, null))) clearSkipped();
+      else if (!d || skipped.key === d.key) {
+        if (!skipped.slot.isConnected) root.append(skipped.slot);
+        if (!back.isConnected) skipped.slot.append(back);
+        if (back.disabled !== !d) {
+          back.disabled = !d;
+          back.textContent = d ? 'Type instead' : 'Clear your selection to type';
+        }
+        return;
+      }
+    }
+    if (!d) {
+      unmount();
+      hold(root);
+      return;
+    }
+    if (skipped?.root === root && skipped.key === d.key) return;
+    clearSkipped();
+    if (current && current.key === d.key && current.lang === d.lang && current.guided === d.guided && current.next === next &&
+        current.items.every((el, i) => el === d.items[i])) return;
+
+    const old = current?.key === d.key ? current.input.value : '';
+    unmount();
+    if (d.bank && !d.guided && settings.native) {
+      const toggle = document.querySelector('[data-test="player-toggle-keyboard"]');
+      if (nativeAttempt?.root !== root || nativeAttempt.prompt !== d.prompt) {
+        nativeAttempt = null;
+        if (visible(toggle) && !disabled(toggle)) {
+          // Give a badge arriving with the next paint a chance to prevent
+          // the native switch, which would otherwise remove the tiles.
+          const attempt = nativeAttempt = { root, prompt: d.prompt, state: 'settling' };
+          requestAnimationFrame(() => {
+            attempt.state = 'ready';
+            if (nativeAttempt === attempt) schedule();
+          });
+        }
+      }
+      if (nativeAttempt?.state === 'ready' && visible(toggle) && !disabled(toggle)) {
+        const attempt = nativeAttempt;
+        attempt.state = 'waiting';
+        setTimeout(() => {
+          attempt.state = 'done';
+          if (nativeAttempt === attempt) schedule();
+        }, 250);
+        toggle.click();
+        schedule();
+        return;
+      }
+      if (nativeAttempt?.state === 'waiting' || nativeAttempt?.state === 'settling') {
+        hold(root, true);
+        return;
+      }
+    }
+    mount(d, next, old);
+  }
+
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      try { reconcile(); }
+      catch (error) {
+        clearPending();
+        if (current) reveal(current);
+        console.warn('Recall left the lesson controls available.', error.name);
+      }
+    });
+  }
+
+  // Keep the site's numeric shortcuts and word prediction out of our field,
+  // without cancelling ordinary typing, IME composition, or Tab navigation.
+  function handleKey(event) {
+    const s = current;
+    if (!settings.enabled || (!s && !enterHeld)) return;
+    const inside = s && event.composedPath().includes(s.host);
+    if (!inside && !enterHeld) return;
+    const enter = event.key === 'Enter';
+    if (enter && enterHeld && (event.type === 'keyup' || event.repeat)) {
+      if (event.type === 'keyup') enterHeld = false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
+    if (!inside) return;
+    event.stopImmediatePropagation();
+    if (event.type !== 'keydown' || event.isComposing || event.keyCode === 229) return;
+    if (enter && s.shadow.activeElement === s.input && !event.shiftKey) {
+      event.preventDefault();
+      enterHeld = true;
+      if (!event.repeat) submit(s, event.isTrusted);
+    }
+  }
+
+  for (const name of ['keydown', 'keypress', 'keyup']) window.addEventListener(name, handleKey, true);
+  window.addEventListener('blur', () => { enterHeld = false; });
+
+  const panelStyle = [
+    ':host{font:inherit;color:inherit;text-align:start;line-height:1.4;--edge:#e5e5e5;--muted:#777;--action:#58cc02;--pressed:#58a700;--ink:#fff}',
+    ':host([data-recall-dark]){--edge:#37464f;--muted:#a1b1ba;--action:#93d333;--pressed:#79b426;--ink:#131f24}',
+    '*{box-sizing:border-box}',
+    'section{display:flex;flex-direction:column;gap:8px;width:100%;max-width:720px;margin:auto;direction:ltr;container-type:inline-size}',
+    'textarea,button{font:inherit;color:inherit;-webkit-appearance:none;appearance:none}',
+    'textarea{width:100%;min-height:86px;max-height:28vh;resize:none;overflow:auto;padding:14px 16px;background:transparent;border-radius:15px;border:2px solid var(--edge);font-size:20px;line-height:1.4;outline:none}',
+    'textarea:focus{border-color:#1cb0f6}',
+    'textarea[aria-invalid]{border-color:#d88622}',
+    'textarea::placeholder{color:inherit;opacity:.55}',
+    'button{cursor:pointer;min-height:36px;padding:6px 10px;background:transparent;font-size:15px;line-height:1.2;font-weight:700;border-radius:10px;border:0}',
+    'button:disabled{opacity:.55;cursor:default}',
+    'button:focus-visible{outline:3px solid #168baa;outline-offset:3px}',
+    'button:enabled:hover{filter:brightness(1.08)}',
+    '.actions,#accents:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap}',
+    '.actions{justify-content:space-between;gap:10px}',
+    '#check:only-child{margin-inline-start:auto}',
+    '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;padding:4px}',
+    '#accents button{flex:none;min-width:35px;font-size:17px;font-weight:500;border:2px solid var(--edge);border-bottom-width:4px}',
+    // Reserve the feedback line even when empty, so retrying never moves the tiles.
+    '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
+    '@container (max-width:270px){#message{height:40px}}',
+    '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
+    '#remember{margin:8px 0}',
+    '#check{min-height:50px;padding:8px 20px;border-radius:12px;color:var(--ink);background:var(--action);border-bottom:4px solid var(--pressed);text-transform:uppercase;letter-spacing:.65px}',
+    '#check:disabled{opacity:1;background:var(--edge);color:var(--muted);border-color:transparent}',
+    'button:enabled:active{transform:translateY(2px);box-shadow:none!important}',
+    '#check span{margin-left:12px;font-size:18px;font-weight:500}',
+    '@media(max-height:640px){section{gap:6px}textarea{min-height:65px;height:82px;padding:8px 12px}#accents button{min-height:30px}}',
+    ':host([data-recall="guided"]) section{flex-flow:row wrap;align-items:center}',
+    ':host([data-recall="guided"]) textarea{flex:1 1 180px;min-width:0;min-height:48px;height:48px;padding:10px 12px;font-size:18px;line-height:24px}',
+    ':host([data-recall="guided"]) .actions{min-width:0;justify-content:flex-end;margin-inline-start:auto}',
+    ':host([data-recall="guided"]) :is(#accents,#message){flex:1 0 100%}'
+  ].join('\n');
+
+  function start() {
+    new MutationObserver(records => {
+      // Ignore unrelated animations, including the progress bar.
+      if (records.some(({ attributeName: name, target }) =>
+        (name !== 'class' && name !== 'style') || target.matches(ROOT) ||
+        target.querySelector(ROOT) || target.matches(NEXT) || target.matches(FEEDBACK) ||
+        target.matches(NATIVE) || target.closest(HEADER) || target.closest(SENTENCE) || (target.closest(ROOT) && isBadge(target)) ||
+        target.matches('[data-test="player-toggle-keyboard"]'))) schedule();
+    }).observe(document, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ['data-test', 'disabled', 'aria-disabled', 'aria-checked', 'hidden',
+        'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style']
+    });
+    // Observe the switch before the lesson replaces the native text field.
+    // Do not cancel the click, change the field, or simulate another click.
+    window.addEventListener('click', onModeClick, true);
+    window.addEventListener('click', onGuidedTile, true);
+    window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
+    window.addEventListener('popstate', () => { manualMode = null; schedule(); });
+    window.addEventListener('resize', schedule);
+    schedule();
+  }
+  start();
+  if (store?.local) {
+    // A setting changed in the popup takes precedence over an older read.
+    const pendingKeys = new Set(Object.keys(defaults));
+    store.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      for (const key of Object.keys(defaults)) {
+        if (!changes[key]) continue;
+        pendingKeys.delete(key);
+        settings[key] = changes[key].newValue ?? defaults[key];
+      }
+      if (current) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
+      if (changes.enabled || changes.native) {
+        enterHeld = false;
+        clearSkipped();
+        nativeAttempt = null;
+        if (!current?.busy) unmount();
+      }
+      schedule();
+    });
+    store.local.get(defaults).then(data => {
+      for (const key of pendingKeys) settings[key] = data[key] ?? defaults[key];
+    }).catch(() => {}).finally(() => {
+      settingsReady = true;
+      schedule();
+    });
+  }
+})();
