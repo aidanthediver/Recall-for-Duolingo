@@ -382,11 +382,15 @@
     clearTimeout(old.gradeTimer);
     if (old.input) old.input.value = '';
     old.host.remove();
+    old.dock?.remove();
+    old.sizes?.disconnect();
     for (const el of old.masked) el.removeAttribute('data-recall-hide');
     old.next?.removeAttribute('data-recall-footer');
   }
 
   function clearSkipped() {
+    skipped?.dock?.remove();
+    skipped?.sizes?.disconnect();
     skipped?.slot?.remove();
     skipped = null;
   }
@@ -552,6 +556,7 @@
       mount(d, next, draft);
     });
     entry.root.append(entry.slot);
+    if (s.bank && !s.guided) placeActions(entry, s.next);
   }
 
   function mask(s, el) {
@@ -591,6 +596,86 @@
     }
   }
 
+  function stylePanel(shadow) {
+    if (typeof CSSStyleSheet !== 'undefined' && CSSStyleSheet.prototype.replaceSync && 'adoptedStyleSheets' in shadow) {
+      const style = new CSSStyleSheet();
+      style.replaceSync(panelStyle);
+      shadow.adoptedStyleSheets = [style];
+    } else {
+      shadow.append(node('style', panelStyle));
+    }
+  }
+
+  // Use the empty space between Skip and Check only on an unambiguous
+  // two-button row. Never replace the site's buttons or cover another action.
+  function placeActions(s, next) {
+    const skip = document.querySelector('[data-test="player-skip"]');
+    let row = skip?.parentElement;
+    for (let i = 0; i < 2 && row && next && !row.contains(next); i++) row = row.parentElement;
+    if (!next || !row?.contains(next) || row.contains(s.root) || s.root.contains(row)) row = null;
+    if (row !== s.footerRow || next !== s.footerNext || skip !== s.footerSkip) {
+      s.sizes?.disconnect();
+      Object.assign(s, { footerRow: row, footerNext: next, footerSkip: skip, unstable: false });
+      if (row && typeof ResizeObserver !== 'undefined') {
+        s.sizes = new ResizeObserver(schedule);
+        for (const el of [row, skip, next]) s.sizes.observe(el);
+      }
+    }
+    const simple = row && !s.unstable && visible(skip) &&
+      !all(row, 'button,a,[role="button"],input,select,textarea,[tabindex]').some(el =>
+        el !== skip && el !== next && el !== s.back && visible(el));
+    const left = simple && skip.getBoundingClientRect();
+    const right = simple && next.getBoundingClientRect();
+    const gap = simple && right.left - left.right;
+    if (!simple || gap < 260 || Math.abs(left.top - right.top) > 8 ||
+        right.width < 100 || right.width > 220 || right.height < 40 || right.height > 64) {
+      if (s.dock) {
+        const target = s.back || s.actions;
+        for (const key of ['left', 'width', 'max-width', 'top', 'height', '--check-width']) target.style.removeProperty(key);
+        if (s.back) s.root.append(s.back);
+        else s.panel.append(s.actions);
+        s.dock.remove();
+        s.dock = null;
+      }
+      return;
+    }
+    if (!s.dock) {
+      const dock = s.dock = node('div');
+      dock.setAttribute('data-recall-dock', '');
+      if (s.back) dock.append(s.back);
+      else {
+        if (s.controls.dark) dock.setAttribute('data-recall-dark', '');
+        const shadow = dock.attachShadow({ mode: store?.local ? 'closed' : 'open' });
+        stylePanel(shadow);
+        shadow.append(s.actions);
+      }
+    }
+    if (s.dock.parentElement !== row) {
+      let end = next;
+      while (end.parentElement !== row) end = end.parentElement;
+      end.before(s.dock);
+      // A child selector can move the native controls. In that case keep
+      // this row inline instead of alternating layouts on every mutation.
+      if (Math.abs(next.getBoundingClientRect().left - right.left) > 1 ||
+          Math.abs(skip.getBoundingClientRect().right - left.right) > 1) {
+        s.unstable = true;
+        return placeActions(s, next);
+      }
+    }
+    const origin = s.dock.getBoundingClientRect();
+    const check = next.getBoundingClientRect();
+    const start = skip.getBoundingClientRect().right;
+    const target = s.back || s.actions;
+    Object.assign(target.style, {
+      left: (s.back ? (start + check.left) / 2 : start) - origin.left + 'px',
+      top: check.top - origin.top + 'px',
+      width: s.back ? 'max-content' : check.left - start + 'px',
+      maxWidth: check.left - start + 'px',
+      height: check.height + 'px'
+    });
+    if (!s.back) s.actions.style.setProperty('--check-width', check.width + 'px');
+  }
+
   function mount(d, next, draft = '') {
     arrivals.set(d.root, { prompt: d.prompt, done: true });
     const host = node('div');
@@ -603,13 +688,7 @@
     if (controls.style.fontFamily) host.style.fontFamily = controls.style.fontFamily;
     const s = { ...d, next, host, shadow, controls, masked: new Set(), busy: false };
     current = s;
-    if (typeof CSSStyleSheet !== 'undefined' && CSSStyleSheet.prototype.replaceSync && 'adoptedStyleSheets' in shadow) {
-      const style = new CSSStyleSheet();
-      style.replaceSync(panelStyle);
-      shadow.adoptedStyleSheets = [style];
-    } else {
-      shadow.append(node('style', panelStyle));
-    }
+    stylePanel(shadow);
     const panel = node('section');
     panel.setAttribute('aria-label', 'Recall');
     const input = node('textarea');
@@ -664,7 +743,7 @@
     if (d.guided) panel.append(input, actions, accents, message);
     else panel.append(input, accents, message, actions);
     shadow.append(panel);
-    Object.assign(s, { input, show, send, message, accents });
+    Object.assign(s, { input, show, send, message, accents, panel, actions });
     show.addEventListener('click', () => { if (!s.busy) reveal(s, true); });
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
@@ -704,6 +783,7 @@
       }
     }
     next.setAttribute('data-recall-footer', '');
+    if (d.bank && !d.guided) placeActions(s, next);
     if (!document.querySelector('[role="dialog"][aria-modal="true"]') &&
         (!document.activeElement || !document.activeElement.matches(NATIVE))) input.focus({ preventScroll: true });
   }
@@ -1007,7 +1087,10 @@
       const correct = all(document, '[data-test~="blame-correct"]').some(visible);
       const incorrect = all(document, '[data-test~="blame-incorrect"]').some(visible);
       if (same && !incorrect && (!current.graded || correct) && !all(root, NATIVE).some(visible)) {
-        if (feedback()) current.next.removeAttribute('data-recall-footer');
+        if (feedback()) {
+          current.next.removeAttribute('data-recall-footer');
+          current.dock?.remove();
+        }
         if (correct) {
           current.graded = true;
           clearTimeout(current.gradeTimer);
@@ -1037,7 +1120,10 @@
     // Keep the same editor only while the original answer is still valid.
     if (!next && current && descriptor(root)?.key === current.key) {
       const s = current;
-      if (s.bank && !s.guided) hideBank(s);
+      if (s.bank && !s.guided) {
+        hideBank(s);
+        placeActions(s, null);
+      }
       if (!s.footerTimer) {
         s.send.disabled = true;
         s.footerTimer = setTimeout(() => {
@@ -1067,6 +1153,7 @@
       const back = skipped.back;
       if (all(root, NATIVE).some(visible) || (!root.querySelector(BANK) && introduction(root, null))) clearSkipped();
       else if (!d || skipped.key === d.key) {
+        if (back.hasAttribute('data-recall-keyboard')) placeActions(skipped, next);
         if (!skipped.slot.isConnected) root.append(skipped.slot);
         if (!back.isConnected) skipped.slot.append(back);
         if (back.disabled !== !d) {
@@ -1097,7 +1184,10 @@
       if (d.bank) {
         current.bank = d.bank;
         current.items = d.items;
-        if (!d.guided) hideBank(current);
+        if (!d.guided) {
+          hideBank(current);
+          placeActions(current, next);
+        }
       }
       return;
     }
@@ -1155,7 +1245,7 @@
   function handleKey(event) {
     const s = current;
     if (!settings.enabled || ((!s || s.graded) && !enterHeld)) return;
-    const inside = s && event.composedPath().includes(s.host);
+    const inside = s && (event.composedPath().includes(s.host) || (s.dock && event.composedPath().includes(s.dock)));
     if (!inside && !enterHeld) return;
     const enter = event.key === 'Enter';
     if (enter && enterHeld && (event.type === 'keyup' || event.repeat)) {
@@ -1202,8 +1292,11 @@
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
     '@container (max-width:270px){#message{height:40px}}',
     '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
-    ':host([data-recall="bank"]) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:6px 0;color:var(--muted);text-transform:uppercase}',
-    ':host([data-recall="bank"]) #reveal::before{content:"";width:24px;height:16px;flex:none;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}',
+    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:6px 0;color:var(--muted);text-transform:uppercase}',
+    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal::before{content:"";width:24px;height:16px;flex:none;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}',
+    ':host([data-recall-dock]) .actions{position:absolute;justify-content:center;flex-wrap:nowrap;pointer-events:none}',
+    ':host([data-recall-dock]) button{pointer-events:auto}',
+    ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%}',
     '#remember{margin:8px 0}',
     '#check{min-height:50px;padding:8px 20px;border-radius:12px;color:var(--ink);background:var(--action);border-bottom:4px solid var(--pressed);text-transform:uppercase;letter-spacing:.65px}',
     '#check:disabled{opacity:1;background:var(--edge);color:var(--muted);border-color:transparent}',
@@ -1224,6 +1317,7 @@
         (name !== 'class' && name !== 'style') || target.matches(ROOT) ||
         target.querySelector(ROOT) || target.matches(NEXT) || target.matches(FEEDBACK) ||
         target.matches(NATIVE) || target.closest(HEADER) || target.closest(SENTENCE) || (target.closest(ROOT) && isBadge(target)) ||
+        ((current || skipped)?.footerRow?.contains(target) && !target.closest('[data-recall-dock]')) ||
         target.matches('[data-test="player-toggle-keyboard"]'))) schedule();
     }).observe(document, {
       childList: true, subtree: true, characterData: true, attributes: true,
@@ -1237,6 +1331,7 @@
     window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
     window.addEventListener('popstate', () => { manualMode = null; schedule(); });
     window.addEventListener('resize', schedule);
+    document.fonts?.addEventListener('loadingdone', schedule);
     schedule();
   }
   start();
