@@ -309,6 +309,25 @@ test('handles punctuation and apostrophe variants without losing the market tile
   assert.equal(matchBank('There’s a market', ['there', 'has', 'a', 'market']), null);
 });
 
+test('restores the apostrophe in theres before expanding is or has', () => {
+  const market = ['right', 'market', "There's", 'a'];
+  for (const draft of ['theres a market right', 'Theres a market, right?', 'There’s a market, right?',
+    "there's a market right", 'there is a market right']) {
+    assert.deepEqual(matchBank(draft, market, 'en'), [2, 3, 1, 0], draft);
+  }
+  assert.deepEqual(matchBank('theres a market right', [...market, 'there', 'is'], 'en'), [2, 3, 1, 0]);
+  assert.deepEqual(matchBank('theres a market', ['has', 'there', 'is', 'a market'], 'en-GB'), [1, 2, 3]);
+  assert.deepEqual(matchBank('theres been a delay', ['there', 'is', 'has', 'been a delay'], 'en'), [0, 2, 3]);
+  assert.deepEqual(matchChoice('theres a market', ['There’s a shop', 'There’s a market'], 'en'), [1]);
+  assert.deepEqual(matchBank('Theres a market right', [...market, 'Theres'], 'en'), [4, 3, 1, 0]);
+  assert.equal(matchBank('theres a market', ['there', 'has', 'a market'], 'en'), null);
+  assert.equal(matchBank('theres been a delay', ['there', 'is', 'been a delay'], 'en'), null);
+  assert.equal(matchBank('theres a market right', market, 'it'), null);
+  for (const draft of ['theirs a market right', 'theres no market right', 'theres a museum right']) {
+    assert.equal(matchBank(draft, market, 'en'), null, draft);
+  }
+});
+
 test('English contractions match exact words, phrase tiles and whole choices', () => {
   const bank = ['from', 'I', 'am', 'Milan', 'No', 'Rome'];
   for (const draft of ["No, I'm from Rome.", 'no i’m from rome', 'No, Iʼm from Rome',
@@ -378,7 +397,7 @@ test('opening oh and ah are interchangeable only when the rest of the sentence f
 test('an opening acknowledgement and plural agreement can change together', () => {
   const bank = Object.freeze(['strawberries', 'are', 'you', 'there', 'any', 'Sure']);
   for (const opening of ['Of course, ', 'Certainly ', 'Sure! ']) {
-    for (const verb of ['there’s', "there's", 'there is']) {
+    for (const verb of ['there’s', "there's", 'there is', 'theres']) {
       const draft = opening + verb + ' strawberries!';
       assert.deepEqual(phraseMatch(draft, bank, 'en-GB'), { indices: [5, 3, 1, 0], agreement: true }, draft);
     }

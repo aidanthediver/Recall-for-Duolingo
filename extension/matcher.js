@@ -156,7 +156,7 @@
   // In particular, keep real words such as well, were, ill, cant and wont.
   const omitted = new Map();
   for (const form of forms.keys()) {
-    if (/^(?:i'm|you're|they're|you'll|they'll|[a-z]+'ve|[a-z]+n't)$/.test(form) &&
+    if (/^(?:i'm|you're|they're|there's|you'll|they'll|[a-z]+'ve|[a-z]+n't)$/.test(form) &&
         form !== "can't" && form !== "won't") omitted.set(form.replaceAll("'", ''), form);
   }
 
@@ -213,9 +213,16 @@
         const end = last.index + last[0].length;
         const from = text.slice(index, end).toLowerCase();
         const restored = english && n === 1 && words.length > 1 && omitted.get(from);
-        if (restored) yield text.slice(0, index) + restored + text.slice(end);
-        for (let to of forms.get(restored || from) || []) {
-          const [short, long] = from.includes("'") ? [from, to] : [to, from];
+        const key = restored || from;
+        const expansions = forms.get(key) || [];
+        if (restored) {
+          yield text.slice(0, index) + restored + text.slice(end);
+          // Prefer the contracted tile. On the next pass the surrounding
+          // words decide whether “there’s” means “there is” or “there has”.
+          if (expansions.length > 1) continue;
+        }
+        for (let to of expansions) {
+          const [short, long] = key.includes("'") ? [key, to] : [to, key];
           if (!compatible(short, long, words[i + n]?.[0].toLowerCase())) continue;
           if (/^[A-Z]/.test(raw)) to = to[0].toUpperCase() + to.slice(1);
           yield text.slice(0, index) + to + text.slice(end);
@@ -431,7 +438,7 @@
     // Without a comma, require a clear subject. “Sure enough” and “sure
     // of it” are not replies that can be replaced by “of course”.
     const opening = /^(sure|certainly|of course)(?:([,!] ?| )(.+)|[.!…]*)$/i.exec(text);
-    const body = opening ? opening[3] || '' : text;
+    const body = (opening ? opening[3] || '' : text).replace(/^theres(?= )/i, "there's");
     if (opening && /^(?:not|never|of|about|enough|thing|to)\b/i.test(body)) return null;
     if (opening?.[2] === ' ' && !pluralStart.test(body) &&
         !/^(?:there|i|you|he|she|it|we|they|this|that)\b/i.test(body)) return null;
