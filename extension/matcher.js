@@ -647,9 +647,12 @@
     }
     if (split && clearBoundary(split[0], split[1], lang, known)) candidates.add(split.join(' '));
     let result = null;
+    const code = languageKey(lang);
     for (const to of candidates) {
-      if ((!to.includes(' ') && !choices.has(to)) || quantity.test(to) || nonNoun.test(to) ||
-          /^(?:cannot|without|nobody|nothing|quattro|cinque|sette|otto|nove|dieci|nessuno|senza)$/.test(to)) continue;
+      if ((!to.includes(' ') && !choices.has(to)) || /\p{N}/u.test(to) ||
+          (code === 'en' && (quantity.test(to) || nonNoun.test(to) ||
+            /^(?:cannot|without|nobody|nothing)$/.test(to))) ||
+          (code === 'it' && to === 'senza') || modifiers.get(code)?.has(to)) continue;
       const candidate = text.slice(0, index) + to + text.slice(index + from.length);
       const indices = bank ? exactBank(candidate, labels, lang) : exactChoice(candidate, labels, lang);
       if (!indices) continue;
@@ -696,6 +699,7 @@
     if (typeof tag !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(tag)) return '';
     try {
       const locale = new Intl.Locale(tag);
+      if (!locale.language || ['mul', 'zxx', 'mis'].includes(locale.language)) return '';
       if (locale.language === 'nb') return 'no';
       if (locale.language === 'zh' && (locale.script === 'Hant' ||
           (!locale.script && ['TW', 'HK', 'MO'].includes(locale.region)))) return 'zh-Hant';
@@ -886,7 +890,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord
+    languageKey, wordReader, reviewWord, literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
