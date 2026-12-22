@@ -42,3 +42,10 @@ jobs:
 
       - name: Exercise offline lessons in Chrome
         run: python3 tests/browser_check.py
+
+      - name: Test reproducibility and verify the install ZIP
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          python3 build.py
+          cd dist
+          sha256sum --check *.zip.sha256
