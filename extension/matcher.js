@@ -157,7 +157,7 @@
   const omitted = new Map();
   for (const form of forms.keys()) {
     if (/^(?:i'm|you're|they're|you'll|they'll|[a-z]+'ve|[a-z]+n't)$/.test(form) &&
-        form !== "can't" && form !== "won't") omitted.set(form.replace("'", ''), form);
+        form !== "can't" && form !== "won't") omitted.set(form.replaceAll("'", ''), form);
   }
 
   // Some shortened forms have two readings. A spare auxiliary in the

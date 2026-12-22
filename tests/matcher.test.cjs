@@ -332,6 +332,14 @@ test('English contractions match exact words, phrase tiles and whole choices', (
   }
 });
 
+test('restores omitted apostrophes without stripping marks from the answer', () => {
+  const bank = ['I', 'am', 'here', 'and', 'you', 'are', 'not'];
+  assert.deepEqual(matchBank('im here and you arent', bank, 'en'), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(matchChoice('im here and you arent', ['I am here and you are', bank.join(' ')], 'en'), [1]);
+  assert.equal(matchBank("i''m here and you aren''t", bank, 'en'), null);
+  assert.equal(matchBank('im here and you arent', bank.slice(0, -1), 'en'), null);
+});
+
 test('matches several independent contractions, including negatives and split tiles', () => {
   assert.deepEqual(matchBank('I’m sure they’ll come.', ['I', 'am', 'sure', 'they will', 'come']), [0,1,2,3,4]);
   assert.deepEqual(matchBank("I don't think that's right", ['that', 'right', 'think', 'not', 'do', 'I', 'is']),
