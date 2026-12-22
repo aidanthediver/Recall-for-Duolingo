@@ -16,7 +16,8 @@ RUNTIME = (
 )
 SOURCE = (
     *(f'extension/{name}' for name in RUNTIME),
-    'README.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'icon.svg', 'build.py',
+    'README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
+    'icon.svg', 'build.py',
     'tests/extension.test.cjs', 'tests/popup.test.cjs', 'tests/browser_check.py',
     'tests/matcher.test.cjs', 'tests/learning.test.cjs', 'tests/test_build.py',
     'tests/browser.html', 'tests/browser.js',
