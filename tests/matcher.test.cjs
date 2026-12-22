@@ -345,10 +345,74 @@ test('English contractions match exact words, phrase tiles and whole choices', (
   assert.equal(matchBank('no im from paris', bank, 'en'), null);
   assert.equal(matchBank('im here', ['I', 'am', 'here'], 'de'), null);
   assert.equal(matchBank('im here', ['I', 'am', 'here']), null);
-  for (const [word, expansion] of [['well', 'we will'], ['were', 'we are'], ['ill', 'I will'],
-    ['cant', 'can not'], ['wont', 'will not'], ['its', 'it is'], ['id', 'I would']]) {
-    assert.equal(matchChoice(word + ' go', [expansion + ' go'], 'en'), null);
+});
+
+test('English contractions accept an omitted apostrophe in tiles and choices', () => {
+  const groups = [
+    ['m', 'am', 'i', 'here'], ['s', 'us', 'let', 'go'],
+    ['re', 'are', 'we you they there what where who how', 'ready'],
+    ['ve', 'have', 'i you we they should could would might must who what where how', 'left'],
+    ['ll', 'will', 'i you he she it we they there that what where who how when why', 'go'],
+    ['s', 'is', 'he she it there here that what where who how when why', 'here'],
+    ['s', 'has', 'he she it there that what where who how', 'been'],
+    ['d', 'would', 'i you he she it we they there that what where who how when why', 'like'],
+    ['d', 'had', 'i you he she it we they there that what where who how when why', 'seen'],
+    ['d', 'did', 'what where who how when why', 'you']
+  ];
+  const cases = groups.flatMap(([suffix, verb, subjects, next]) =>
+    subjects.split(' ').map(subject => [subject + "'" + suffix, subject + ' ' + verb, next]));
+  for (const verb of 'is are was were do does did have has had could would should must might need dare may ought'.split(' ')) {
+    cases.push([verb + "n't", verb + ' not', 'go']);
   }
+  cases.push(["won't", 'will not', 'go'], ["can't", 'can not', 'go'], ["shan't", 'shall not', 'go']);
+  for (const [short, full, next] of cases) {
+    const omitted = short.replaceAll("'", '');
+    const draft = omitted + ' ' + next;
+    assert.deepEqual(matchBank(draft, [next, short], 'en-US'), [1, 0], draft);
+    assert.deepEqual(matchBank(draft, [...full.split(' '), next], 'en'), [0, 1, 2], draft);
+    assert.deepEqual(matchChoice(draft, ['other', full + ' ' + next], 'en-GB'), [1], draft);
+    assert.deepEqual(matchChoice(omitted, [short], 'en'), [0], omitted);
+  }
+});
+
+test('literal words take precedence and contraction guesses preserve meaning', () => {
+  for (const [literal, short] of [['well', 'we’ll'], ['were', 'we’re'], ['ill', 'I’ll'], ['cant', 'can’t'],
+    ['wont', 'won’t'], ['its', 'it’s'], ['id', 'I’d'], ['shed', 'she’d'], ['hell', 'he’ll'], ['lets', 'let’s']]) {
+    assert.deepEqual(matchChoice(literal, [short, literal], 'en'), [1], literal);
+    assert.deepEqual(matchBank(literal, [short, literal], 'en'), [1], literal);
+  }
+  assert.deepEqual(matchBank('ill go', ['I', 'will', 'go', 'I’ll'], 'en'), [3, 2]);
+  assert.deepEqual(matchChoice('i cant go', ['I can go', 'I cannot go'], 'en'), [1]);
+  assert.equal(matchChoice('i cant go', ['I can go'], 'en'), null);
+  assert.equal(matchChoice('they wont come', ['They will come'], 'en'), null);
+  assert.equal(matchChoice('hed read it', ['He had read it', 'He would read it'], 'en'), null);
+  assert.deepEqual(matchBank('id need help', ['I', 'had', 'would', 'need', 'help'], 'en'), [0, 2, 3, 4]);
+  assert.deepEqual(matchChoice('shed listen', ['She would listen', 'She had listen'], 'en'), [0]);
+  assert.deepEqual(matchChoice('its red', ['It is red'], 'en'), [0]);
+  assert.equal(matchChoice('Where did you go?', ['Where would you go?'], 'en'), null);
+  assert.equal(matchBank('What would he say', ['what', 'did', 'he', 'say'], 'en'), null);
+  assert.deepEqual(matchChoice('Where did you go?', ['Where’d you go?'], 'en'), [0]);
+  assert.equal(matchChoice('whered you go', ['Where did you go?', 'Where would you go?'], 'en'), null);
+  assert.deepEqual(matchBank('howd you know', ['you', 'know', 'how', 'did'], 'en'), [2, 3, 0, 1]);
+  assert.equal(matchBank('shes gone', ['she', 'is', 'has', 'gone'], 'en'), null);
+  assert.equal(matchBank('the chefs knife', ['the', 'chef', 'is', 'knife'], 'en'), null);
+  assert.equal(matchBank('well go', ['we', 'will', 'go'], 'de'), null);
+  assert.deepEqual(matchBank('im sure youre right and theyre glad its here',
+    ['I', 'am', 'sure', 'you', 'are', 'right', 'and', 'they', 'are', 'glad', 'it', 'is', 'here'], 'en'),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+});
+
+test('compound contractions can omit either or both marks', () => {
+  for (const word of ['wouldntve', 'wouldnt’ve', 'wouldn’tve']) {
+    assert.deepEqual(matchBank('I ' + word + ' known', ['I', 'would', 'not', 'have', 'known'], 'en'), [0, 1, 2, 3, 4]);
+    assert.deepEqual(matchChoice('I ' + word + ' known', ['I wouldn’t’ve known'], 'en'), [0]);
+  }
+  assert.deepEqual(matchBank('yall shouldve left', ['you', 'all', 'should', 'have', 'left'], 'en'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(matchBank('idve known', ['I', 'would', 'have', 'known'], 'en'), [0, 1, 2, 3]);
+  assert.deepEqual(matchBank('I aint ready', ['I', 'ain’t', 'ready'], 'en'), [0, 1, 2]);
+  assert.deepEqual(matchBank('cè un mercato', ['un', 'mercato', 'c’è'], 'it'), [2, 0, 1]);
+  assert.deepEqual(matchChoice('jai faim', ['J’ai faim', 'Il a faim'], 'fr'), [0]);
+  assert.equal(matchBank('ce un mercato', ['un', 'mercato', 'c’è'], 'it'), null);
 });
 
 test('restores omitted apostrophes without stripping marks from the answer', () => {

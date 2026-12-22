@@ -515,6 +515,22 @@
     assert(state.picks.length === 4 && state.picks[0] === "There's" &&
       ui().querySelector('textarea').value === draft, 'The contraction changed the draft or selected extra tiles');
   });
+  for (const [name, prompt, draft, items, correct] of [
+    ['One Enter expands two omitted apostrophes and keeps the negative',
+      'Andremo se non puoi venire.', 'well go if you cant come',
+      ['not', 'you', 'go', 'We', 'will', 'if', 'come', 'can'], 'We will go if you can not come'],
+    ['Literal words win over available contractions',
+      'Stavi male?', 'were you ill?',
+      ['we', 'are', 'Were', 'I', 'ill', 'will', 'you', 'we’re', 'I’ll'], 'Were you ill']
+  ]) {
+    await check(name, async () => {
+      const state = await start({ type: 'translate', prompt, items, correct }, englishBank);
+      enter(draft, true);
+      await submitted(state, correct);
+      assert(state.picks.length === correct.split(' ').length && ui()?.querySelector('textarea').value === draft,
+        'Matching changed the draft or selected extra tiles');
+    });
+  }
   await check('A contraction matches the complete English choice', async () => {
     const sample = {
       type: 'assist', prompt: 'What does “C’è un mercato” mean?',

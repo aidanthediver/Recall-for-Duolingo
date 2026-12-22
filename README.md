@@ -19,7 +19,11 @@ A small **Word bank** or **Multiple choice** label identifies a typing field bac
 
 Choose **Use keyboard** (or **Type instead** in guided practice) to edit your selected tiles in order. Switching keeps the tiles in place and never submits them. If you leave the selection unchanged, your draft is restored. Check applies your edits only when they match the available choices. If Recall cannot verify a selection, you can still finish with Duolingo’s controls.
 
-Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter. In English, “I’m” can use separate **I** and **am** tiles. Recall also recognises some missing apostrophes. For example, “im from Milan” can use **I** and **am**, and “theres a market” can use the single **There’s** tile. It can also restore a missing space, as in “anda” for “and a”, when only one supported split fits the available choices. Support for typos, grammar, and saved corrections varies by language.
+Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter.
+
+Recall recognises missing apostrophes in English contractions, whether the bank offers **we’ll** or separate **we** and **will** tiles. Literal matches take priority, so “well” stays “well” when it fits. Recall leaves ambiguous readings for you to review. In other languages, it can match an omitted apostrophe when the choices supply the spelling.
+
+Recall can also restore a missing space, as in “anda” for “and a”, when only one supported split fits the available choices. Support for typos, grammar, and saved corrections varies by language.
 
 **Strict vocabulary practice** is off by default. Enable it in Recall’s menu. If a clearly wrong noun is missing from the bank, Recall uses **Skip** or deliberately submits a wrong tile when Skip is absent. This may cost a heart. Duolingo controls retries.
 
