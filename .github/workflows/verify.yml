@@ -55,6 +55,9 @@ jobs:
           cd dist
           sha256sum --check *.zip.sha256
 
+      - name: Install the verified ZIP in clean Chrome profiles
+        run: python3 tests/browser_check.py --install dist/Recall-for-Duolingo-v*.zip
+
       - name: Check release metadata
         if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
         run: |

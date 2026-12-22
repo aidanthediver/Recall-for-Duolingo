@@ -1,5 +1,9 @@
-"""Run the offline lesson checks with headless Chrome on Linux."""
+"""Check offline lessons or install the reviewed ZIP in fresh Chrome profiles."""
 
+import argparse
+from contextlib import contextmanager
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -8,12 +12,12 @@ import signal
 import subprocess
 import tempfile
 import time
+from zipfile import ZipFile
 
 
-def run(browser):
-    # The lesson UI needs real animation frames. Poll the same summary a
-    # person sees, using Chrome's private pipe instead of a debugging port.
-    def request(method, **params):
+def connection(browser):
+    # Keep the connection on Chrome's private pipe, without a debugging port.
+    def request(method, session=None, **params):
         message = dict(id=1, method=method, params=params)
         if session:
             message['sessionId'] = session
@@ -34,13 +38,24 @@ def run(browser):
                 return response['result']
 
     data = bytearray()
-    session = None
-    url = Path(__file__).resolve().with_name('browser.html').as_uri()
+    return request
+
+
+def open_page(request, url):
     target = request('Target.createTarget', url='about:blank')['targetId']
     session = request('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
-    request('Page.navigate', url=url)
+    navigation = request('Page.navigate', session, url=url)
+    if navigation.get('errorText'):
+        raise SystemExit(navigation['errorText'])
+    return session
+
+
+def lessons(request):
+    # The UI needs real animation frames. Poll the same summary a person sees.
+    url = Path(__file__).resolve().with_name('browser.html').as_uri()
+    session = open_page(request, url)
     while True:
-        check = request('Runtime.evaluate', returnByValue=True, expression="""({
+        check = request('Runtime.evaluate', session, returnByValue=True, expression="""({
             summary: document.querySelector('#summary')?.textContent,
             total: document.querySelectorAll('#results > li').length,
             passed: document.querySelector('#summary')?.classList.contains('passed'),
@@ -61,11 +76,68 @@ def run(browser):
         time.sleep(0.25)
 
 
+def check_popup(request, folder, profile):
+    version = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))['version']
+    print('Browser:', request('Browser.getVersion')['product'])
+    extension = request('Extensions.loadUnpacked', path=str(folder))['id']
+    url = f'chrome-extension://{extension}/popup.html'
+    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False)
+
+    def evaluate(expression):
+        response = request('Runtime.evaluate', session, expression=expression,
+                           returnByValue=True, awaitPromise=True)
+        if 'exceptionDetails' in response:
+            raise SystemExit(response['result'].get('description', 'Popup script failed'))
+        return response['result'].get('value')
+
+    def wait(condition):
+        deadline = time.monotonic() + 10
+        while not evaluate(condition):
+            if time.monotonic() >= deadline:
+                raise SystemExit(f'Popup did not reach expected state: {condition}')
+            time.sleep(0.05)
+
+    session = open_page(request, url)
+    wait("document.readyState === 'complete' && !!document.querySelector('#enabled:enabled')")
+    manifest = evaluate('chrome.runtime.getManifest()')
+    if (evaluate('chrome.runtime.id') != extension or manifest['version'] != version
+            or manifest['name'] != 'Recall for Duolingo'
+            or manifest['action']['default_popup'] != 'popup.html'):
+        raise SystemExit('Unexpected installed extension or popup')
+    if not evaluate("document.querySelector('header img').naturalWidth === 48"):
+        raise SystemExit('Popup icon failed to load')
+    settings = evaluate("""Object.fromEntries(Array.from(document.querySelectorAll('[role=switch]:enabled'),
+        el => [el.id, el.checked]))""")
+    if settings != defaults or evaluate('chrome.storage.local.get(null)') != {}:
+        raise SystemExit('Expected default controls and empty local storage')
+    if not evaluate("document.querySelector('#saved').hidden && !document.querySelector('#edits li')"):
+        raise SystemExit('Unexpected saved correction in a fresh profile')
+    print(f'Profile {profile}: installed Recall {version}, checked popup, icon and defaults')
+    if profile == 2:
+        return extension
+
+    evaluate("document.querySelector('#accents').click()")
+    wait("!document.querySelector('#accents').disabled")
+    if evaluate("chrome.storage.local.get('accents')") != {'accents': False}:
+        raise SystemExit('Setting did not persist')
+    # Leave one sample correction in this profile without using a real lesson.
+    evaluate("""chrome.storage.local.set({
+        edits: [{from: 'in', to: 'at', before: '', after: 'the school'}]
+    })""")
+    session = open_page(request, url)
+    wait("""!!document.querySelector('#accents:enabled:not(:checked)') &&
+        !!document.querySelector('#saved:not([hidden])') &&
+        document.querySelector('#edits span')?.textContent === 'in the school → at the school'""")
+    print('A second popup read the changed setting and one sample correction')
+    return extension
+
+
 def timeout(*_):
-    raise SystemExit('Offline lesson checks timed out after 120 seconds')
+    raise SystemExit('Browser checks timed out after 120 seconds')
 
 
-if __name__ == '__main__':
+@contextmanager
+def browser(installing=False):
     chrome = os.getenv('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     if not chrome:
         raise SystemExit('Install Chrome or Chromium, or set CHROME_BIN')
@@ -75,15 +147,52 @@ if __name__ == '__main__':
                    chrome, '--headless', '--remote-debugging-pipe', '--no-first-run',
                    '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND',
                    '--window-size=1280,900', f'--user-data-dir={profile}', 'about:blank']
+        if installing:
+            # Restrict extension debugging to this temporary profile and private pipe.
+            command.insert(-1, '--enable-unsafe-extension-debugging')
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
-            signal.signal(signal.SIGALRM, timeout)
-            signal.alarm(120)
             try:
-                run(process)
+                yield connection(process)
             finally:
-                signal.alarm(0)
                 process.terminate()
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
+
+
+def install(asset):
+    # Never load code from an archive that differs from the reviewed checkout.
+    source = Path(__file__).resolve().parents[1] / 'extension'
+    files = {p.relative_to(source).as_posix(): p for p in source.rglob('*') if p.is_file()}
+    data = asset.read_bytes()
+    with tempfile.TemporaryDirectory() as directory, ZipFile(BytesIO(data)) as archive:
+        if sorted(archive.namelist()) != sorted(files):
+            raise SystemExit('Unexpected file list in installation ZIP')
+        for name, path in files.items():
+            if (archive.getinfo(name).file_size != path.stat().st_size
+                    or archive.read(name) != path.read_bytes()):
+                raise SystemExit(f'Unexpected file contents in installation ZIP: {name}')
+        folder = Path(directory).resolve()
+        archive.extractall(folder)
+        print('Installation ZIP SHA-256:', hashlib.sha256(data).hexdigest())
+        # Keep the first profile open and populated while checking the second.
+        with browser(installing=True) as first:
+            extension = check_popup(first, folder, 1)
+            with browser(installing=True) as second:
+                if check_popup(second, folder, 2) != extension:
+                    raise SystemExit('Expected the same extension ID in both profiles')
+        print('Profile isolation passed')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--install', type=Path, metavar='ZIP', help='check the installation ZIP')
+    args = parser.parse_args()
+    signal.signal(signal.SIGALRM, timeout)
+    signal.alarm(120)
+    if args.install:
+        install(args.install)
+    else:
+        with browser() as request:
+            lessons(request)
