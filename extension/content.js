@@ -171,6 +171,14 @@
     nativeAttempt = null;
   }
 
+  function tileSpacing(lang) {
+    const compact = /^(?:ja|zh|yue|th|lo|km|my)(?:-|$)/i.test(lang);
+    return (a, b) => a && b &&
+      (!compact || (/\p{Script=Latin}$/u.test(a) && /^\p{Script=Latin}/u.test(b))) &&
+      !/[\s(\[{‘'’\-]$/u.test(a) &&
+      !/^[\s,.!?:;)\]}'’\-]/u.test(b) ? ' ' : '';
+  }
+
   // In guided practice, clicks edit the same draft as the keyboard. Only
   // Check transfers it to the lesson. Native mode and our transfer clicks
   // bypass this handler.
@@ -181,7 +189,7 @@
         target.closest('[data-test*="audio"],[data-test*="speaker"]')) return;
     const index = s.items.findIndex(el => el.contains(target));
     if (index < 0 || disabled(s.items[index]) || !isCurrent(s) ||
-        !disabled(s.next) || label(s.items[index], index, true) !== s.labels[index]) return;
+        (!s.carried && !disabled(s.next)) || label(s.items[index], index, true) !== s.labels[index]) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const { input } = s;
@@ -191,9 +199,7 @@
     const end = input.selectionEnd ?? start;
     const left = input.value.slice(0, start);
     const right = input.value.slice(end);
-    const compact = /^(?:ja|zh|yue|th|lo|km|my)(?:-|$)/i.test(s.lang);
-    const space = (a, b) => a && b && !compact && !/[\s(\[{‘'’\-]$/u.test(a) &&
-      !/^[\s,.!?:;)\]}'’\-]/u.test(b) ? ' ' : '';
+    const space = tileSpacing(s.lang);
     const insert = space(left, tile) + tile + space(tile, right);
     if (left.length + insert.length + right.length > input.maxLength) {
       s.message.textContent = 'Shorten your answer.';
@@ -522,6 +528,38 @@
     return { style, dark, field, action, check };
   }
 
+  const sameWords = (a = [], b = []) => a.length === b.length && a.every((word, i) => word === b[i]);
+
+  // The site disables or removes selected tiles. Reconstruct the original
+  // bank, including duplicates, without clicking anything on a mode change.
+  function selectionDescriptor(source, next) {
+    const { root, prompt, key, labels, lang, guided, action } = source;
+    if (!labels || disabled(next) || clean(next.textContent) !== action ||
+        !visible(root) || promptKey(root) !== prompt || keepChoices(root) ||
+        all(document, ROOT).filter(visible).length !== 1 || all(root, NATIVE).some(visible) ||
+        all(document, '[role="dialog"][aria-modal="true"]').some(visible)) return null;
+    const banks = all(root, BANK);
+    const selected = selectedTiles(root);
+    if (banks.length !== 1 || !selected.length) return null;
+    const [bank] = banks;
+    const pool = [...available(bank), ...selected];
+    if (pool.length !== labels.length) return null;
+    const groups = new Map();
+    for (const el of pool) {
+      const word = label(el, 0, true);
+      if (!groups.has(word)) groups.set(word, []);
+      groups.get(word).push(el);
+    }
+    const items = labels.map(word => groups.get(word)?.shift());
+    if (items.some(el => !el)) return null;
+    const carried = selected.map(el => label(el, 0, true));
+    const space = tileSpacing(lang);
+    const wording = selected.map(el => label(el, 0, true, true))
+      .reduce((left, right) => left + space(left, right) + right, '');
+    if (wording.length > 1500) return null;
+    return { root, prompt, key, labels, lang, guided, action, bank, items, carried, wording };
+  }
+
   function reveal(s, allowReturn = false) {
     if (s !== current) return;
     clearSkipped();
@@ -529,7 +567,11 @@
     const draft = allowReturn ? s.input.value : '';
     // Hold the same space when switching to tiles, including any accent row.
     const height = allowReturn && s.guided ? s.host.getBoundingClientRect().height : 0;
-    if (allowReturn && s.bank && draft) rememberAttempt(s, draft);
+    if (allowReturn && s.bank) {
+      Object.assign(entry, { labels: s.labels, lang: s.lang, guided: s.guided,
+        action: clean(s.next.textContent), carried: s.carried });
+      if (draft) rememberAttempt(s, draft);
+    }
     unmount();
     if (!allowReturn) return;
     entry.label = s.bank && !s.guided ? 'Use keyboard' : 'Type instead';
@@ -551,11 +593,12 @@
     back.addEventListener('click', () => {
       if (skipped !== entry || !settings.enabled || !entry.root.isConnected || feedback()) return;
       const next = document.querySelector(NEXT);
-      const d = descriptor(entry.root);
-      // A manual pick belongs to the learner. Never clear it for them.
-      if (!next || !disabled(next) || d?.key !== entry.key) return;
+      if (!next) return;
+      const d = disabled(next) ? descriptor(entry.root) : selectionDescriptor(entry, next);
+      if (d?.key !== entry.key) return;
       clearSkipped();
-      mount(d, next, draft);
+      const changed = !sameWords(d.carried, entry.carried);
+      mount(d, next, changed ? d.wording || '' : draft);
     });
     entry.root.append(entry.slot);
     if (s.bank && !s.guided) placeActions(entry, s.next);
@@ -784,6 +827,7 @@
     });
     if (draft) {
       input.value = draft;
+      input.setSelectionRange(draft.length, draft.length);
       input.dispatchEvent(new Event('input'));
     }
     for (const name of ['input', 'beforeinput', 'change', 'paste', 'compositionstart', 'compositionupdate', 'compositionend']) {
@@ -839,7 +883,26 @@
   // remaining buttons, since React may replace them between clicks.
   async function selectBank(s, indexes) {
     const remaining = s.labels.slice();
-    for (const index of indexes) {
+    const carried = s.carried || [];
+    let prefix = 0;
+    while (prefix < carried.length && carried[prefix] === s.labels[indexes[prefix]]) {
+      remaining.splice(remaining.indexOf(carried[prefix]), 1);
+      prefix++;
+    }
+    // Only Check can change the native selection. Retain the matching
+    // prefix, then verify each removal before applying the edited suffix.
+    for (let i = carried.length; i > prefix; i--) {
+      const picked = selectedTiles(s.root);
+      if (!isCurrent(s) || !sameWords(picked.map(el => label(el, 0, true)), carried.slice(0, i)) ||
+          disabled(picked[i - 1])) return false;
+      picked[i - 1].click();
+      if (!await until(s, () => {
+        const bank = s.root.querySelector(BANK);
+        return bank && available(bank).length === s.labels.length - i + 1 &&
+          sameWords(selectedTiles(s.root).map(el => label(el, 0, true)), carried.slice(0, i - 1));
+      })) return false;
+    }
+    for (const index of indexes.slice(prefix)) {
       const bank = s.root.querySelector(BANK);
       if (!bank || !isCurrent(s)) return false;
       const fresh = available(bank);
@@ -934,8 +997,9 @@
 
   async function submit(s, trusted) {
     if (s.busy || !s.next.isConnected || !s.input.value.trim() || !isCurrent(s)) return;
-    const fresh = descriptor(s.root);
-    if (!fresh || fresh.key !== s.key || fresh.lang !== s.lang || !disabled(s.next)) {
+    const fresh = s.carried ? selectionDescriptor(s, s.next) : descriptor(s.root);
+    if (!fresh || fresh.key !== s.key || fresh.lang !== s.lang ||
+        (s.carried ? !sameWords(fresh.carried, s.carried) : !disabled(s.next))) {
       reveal(s);
       return;
     }
@@ -947,7 +1011,12 @@
     let matchedLabels = s.labels;
     let phrase;
     let indices;
-    if (s.bank) {
+    if (s.carried && draft === fresh.wording) {
+      // The same words can also appear as one phrase tile. Respect the
+      // exact tiles the learner chose when the draft has not changed.
+      indices = selectedTiles(s.root).map(el => fresh.items.indexOf(el));
+      if (indices.includes(-1)) return;
+    } else if (s.bank) {
       const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
       indices = RecallMatch.matchBank(draft, s.labels, matchLang);
       let spaced;
@@ -983,7 +1052,7 @@
     if (number) indices = number.indices;
     const typo = !indices && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
-    const mistake = !indices && trusted && vocabularyMistake(s, draft);
+    const mistake = !indices && !s.carried && trusted && vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));
@@ -1020,13 +1089,13 @@
         target.click();
       }
       // The same site button becomes Continue. Only click the original,
-      // previously disabled Check button, at most once per user submission.
+      // Check button at most once per user submission.
       const ready = await until(s, () => s.next.isConnected && !disabled(s.next));
       if (!ready || !isCurrent(s) || s.next !== document.querySelector(NEXT) ||
           clean(s.next.textContent) !== originalAction) return;
-      if (s.guided) {
+      if (s.guided || s.carried) {
         const picked = selectedTiles(s.root);
-        if (picked.length && (picked.length !== indices.length ||
+        if ((s.carried || picked.length) && (picked.length !== indices.length ||
             picked.some((el, i) => {
               const observed = label(el, i, true);
               const index = indices[i];
@@ -1157,7 +1226,8 @@
     const next = document.querySelector(NEXT);
     // A replacement footer can arrive a frame later than the question.
     // Keep the same editor only while the original answer is still valid.
-    if (!next && current && descriptor(root)?.key === current.key) {
+    if (!next && current && (current.carried ? current.prompt === promptKey(root) &&
+        !all(root, NATIVE).some(visible) : descriptor(root)?.key === current.key)) {
       const s = current;
       if (s.bank && !s.guided) {
         hideBank(s);
@@ -1179,14 +1249,22 @@
       current.send.disabled = !current.input.value.trim();
     }
     const ready = next && disabled(next);
-    if (current?.guided && current.prompt === promptKey(root) && !all(root, NATIVE).some(visible) &&
+    const manual = current?.carried && selectionDescriptor(current, next);
+    if (current?.carried && (!manual || !sameWords(manual.carried, current.carried))) {
+      if (current.prompt === promptKey(root)) {
+        reveal(current, true);
+        return;
+      }
+      unmount();
+    }
+    if (!manual && current?.guided && current.prompt === promptKey(root) && !all(root, NATIVE).some(visible) &&
         (selectedTiles(root).length || (next && !disabled(next)) ||
           current.items.some(el => el.isConnected && (disabled(el) || el.matches(PICKED))))) {
       // Duolingo may move a tile before it enables Check.
       reveal(current, true);
       return;
     }
-    const d = ready && descriptor(root);
+    const d = manual || (ready && descriptor(root));
     if (d && correction && correction.key !== d.key) forgetAttempt();
     if (skipped?.back) {
       const back = skipped.back;
@@ -1195,9 +1273,10 @@
         if (back.hasAttribute('data-recall-keyboard')) placeActions(skipped, next);
         if (!skipped.slot.isConnected) root.append(skipped.slot);
         if (!back.isConnected) skipped.slot.append(back);
-        if (back.disabled !== !d) {
-          back.disabled = !d;
-          back.textContent = d ? skipped.label : 'Clear your selection to type';
+        const canType = d || selectionDescriptor(skipped, next);
+        if (back.disabled !== !canType) {
+          back.disabled = !canType;
+          back.textContent = canType ? skipped.label : 'Clear your selection to type';
         }
         return;
       }
@@ -1211,7 +1290,7 @@
     clearSkipped();
     const toggle = d.bank && !d.guided && settings.native &&
       document.querySelector('[data-test="player-toggle-keyboard"]');
-    const lateKeyboard = toggle && visible(toggle) && !disabled(toggle) &&
+    const lateKeyboard = !manual && toggle && visible(toggle) && !disabled(toggle) &&
       nativeAttempt?.root !== root && !current?.input.value;
     if (current && !lateKeyboard && current.key === d.key && current.lang === d.lang &&
         current.guided === d.guided && (d.bank || current.items.every((el, i) => el === d.items[i]))) {
@@ -1285,8 +1364,18 @@
     const s = current;
     if (!settings.enabled || ((!s || s.graded) && !enterHeld)) return;
     const inside = s && (event.composedPath().includes(s.host) || (s.dock && event.composedPath().includes(s.dock)));
-    if (!inside && !enterHeld) return;
     const enter = event.key === 'Enter';
+    // With a manual selection, the hidden site button is enabled. A page
+    // shortcut after blur must not submit those tiles instead of the draft.
+    if (enter && s?.carried && !s.graded && !s.submitted && !event.isComposing &&
+        (event.target === document.body || event.target === document.documentElement) &&
+        s.next.hasAttribute('data-recall-footer') && isCurrent(s)) {
+      if (event.type === 'keyup') enterHeld = false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
+    if (!inside && !enterHeld) return;
     if (enter && enterHeld && (event.type === 'keyup' || event.repeat)) {
       if (event.type === 'keyup') enterHeld = false;
       event.stopImmediatePropagation();

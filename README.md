@@ -17,7 +17,7 @@ A small **Word bank** or **Multiple choice** label identifies a typing field bac
 - **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**.
 - **New single words, pictures, meaning questions, chats, and blanks** keep their choices. Other supported multiple-choice exercises offer **Show choices**.
 
-Clear any tiles you selected before switching back. Recall keeps your draft for the current question. In guided practice, choose **Type instead** to return.
+Choose **Use keyboard** (or **Type instead** in guided practice) to edit your selected tiles in order. Switching keeps the tiles in place and never submits them. If you leave the selection unchanged, your draft is restored. Check applies your edits only when they match the available choices. If Recall cannot verify a selection, you can still finish with Duolingo’s controls.
 
 Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter. In English, “I’m” can use separate **I** and **am** tiles. Recall also recognises some missing apostrophes, such as “im” in “im from Milan”. It can also restore a missing space, as in “anda” for “and a”, when only one supported split fits the available choices. Support for typos, grammar, and saved corrections varies by language.
 
