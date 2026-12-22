@@ -924,17 +924,15 @@
     return true;
   }
 
-  function unavailable(s, draft) {
-    const english = /^en(?:-|$)/i.test(s.lang);
-    const italian = /^it(?:-|$)/i.test(s.lang);
-    const amounts = draft.match(/[\p{L}\p{M}\p{N}'-]+/gu) || [];
-    const words = new Set(s.labels.join(' ').toLowerCase().match(/[\p{L}\p{M}\p{N}'-]+/gu));
-    const missing = amounts.find(word => !words.has(word.toLowerCase()) && (
-      /^\p{N}{1,6}$/u.test(word) ||
-      (english && /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)$/i.test(word)) ||
-      (italian && /^(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)$/i.test(word))));
-    if (missing) return 'Check the quantity “' + missing + '”.';
-    return 'Check spelling and accents.';
+  function unavailable(s, draft, lang) {
+    const word = RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank);
+    if (!word || word.length > 22) return 'Check your wording.';
+    if (/^\p{N}{1,6}$/u.test(word) ||
+        (/^en(?:-|$)/i.test(lang) && /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)$/i.test(word)) ||
+        (/^it(?:-|$)/i.test(lang) && /^(?:zero|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)$/i.test(word))) {
+      return 'Check the quantity “' + word + '”.';
+    }
+    return 'Check “' + word + '”.';
   }
 
   function vocabularyMistake(s, draft) {
@@ -1068,7 +1066,7 @@
     if (!indices) {
       if (s.bank) rememberAttempt(s, draft);
       s.input.setAttribute('aria-invalid', 'true');
-      s.message.textContent = unavailable(s, draft);
+      s.message.textContent = unavailable(s, draft, matchLang);
       s.input.focus({ preventScroll: true });
       return;
     }

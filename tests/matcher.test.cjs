@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile
+  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, reviewWord
 } = require('../extension/matcher.js');
 
 test('matches the whole choice, preserving the original index', () => {
@@ -697,4 +697,32 @@ test('all language tables have consistent forms and support both directions', ()
       assert.deepEqual(matchBank(answer, bank, target), [1], pair);
     }
   }
+});
+
+test('a review hint quotes just the unmatched word in the draft', () => {
+  for (const [draft, labels, lang, word] of [
+    ['Their is a market', ['there', 'is', 'a', 'market'], 'en', 'Their'],
+    ['their is a market', ['there’s', 'a', 'market'], 'en', 'their'],
+    ['im frum Rome', ['I', 'am', 'from', 'Rome'], 'en', 'frum'],
+    ['Les chens courent', ['les chiens', 'courent'], 'fr', 'chens'],
+    ['Il mercatto è qui', ['il', 'mercato', 'è', 'qui'], 'it', 'mercatto'],
+    ['IŞIK çok güzel', ['ışık', 'çok', 'iyi'], 'tr', 'güzel'],
+    ['Я читаю книу', ['я', 'читаю', 'книгу'], 'ru', 'книу'],
+    ['أنا أحب القطة', ['أنا', 'أحب', 'الكلب'], 'ar', 'القطة'],
+    ['我喜欢咖啡', ['我', '喜欢', '茶'], 'zh', '咖啡'],
+    ['私は猫です', ['私', 'は', '犬', 'です'], 'ja', '猫'],
+    ['ฉันชอบชา', ['ฉัน', 'ชอบ', 'กาแฟ'], 'th', 'ชา']
+  ]) assert.equal(reviewWord(draft, labels, lang, true), word, lang);
+});
+
+test('a review hint declines conflicting positions, repeats and incomplete evidence', () => {
+  assert.equal(reviewWord('A red cat', ['A blue cat', 'A green cat'], 'en', false), 'red');
+  assert.equal(reviewWord('A red cat', ['A blue cat', 'A red dog'], 'en', false), null);
+  assert.equal(reviewWord('A red cat', ['A red cat', 'A red dog'], 'en', false), null);
+  assert.equal(reviewWord('one one cat', ['cat', 'one'], 'en', true), null);
+  assert.equal(reviewWord('a blou catt', ['a', 'blue', 'cat'], 'en', true), null);
+  assert.equal(reviewWord('She can go', ['She', 'can’t', 'go'], 'en', true), null);
+  assert.equal(reviewWord('...', ['cat'], 'en', true), null);
+  assert.equal(reviewWord('x'.repeat(501), ['cat'], 'en', true), null);
+  assert.equal(reviewWord('hello', [null], 'en', true), null);
 });
