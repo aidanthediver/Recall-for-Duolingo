@@ -766,6 +766,61 @@
     return suspects.size === 1 ? draft[index].raw : null;
   }
 
+  // A dictionary gloss alone cannot distinguish a hat from a spending cap.
+  // Check both sentences before considering a single vocabulary substitution.
+  const hatColours = [
+    ['rosso', 'rossi', 'red'], ['blu', 'blu', 'blue'], ['verde', 'verdi', 'green'],
+    ['nero', 'neri', 'black'], ['bianco', 'bianchi', 'white'], ['giallo', 'gialli', 'yellow']
+  ];
+  const hat = { equivalents: ['hat', 'cap'], related: ['beanie', 'helmet'] };
+  const hats = { equivalents: ['hats', 'caps'], related: ['beanies', 'helmets'] };
+
+  function headwear(question, answer, tagged) {
+    const source = /^(il cappello|i cappelli) (non )?(è|sono) ([a-z]+)$/.exec(question);
+    const target = /^the ([a-z]+) (is|are)( not|n't)? ([a-z]+)$/.exec(answer);
+    if (source && target) {
+      const many = source[1] === 'i cappelli';
+      if (source[3] !== (many ? 'sono' : 'è') || target[2] !== (many ? 'are' : 'is') ||
+          !!source[2] !== !!target[3]) return null;
+      if (!hatColours.some(row => row[many ? 1 : 0] === source[4] && row[2] === target[4])) return null;
+      return { index: 1, sense: many ? hats : hat };
+    }
+    if (tagged && /^(?:io )?indosso un cappello$/.test(question) &&
+        /^i (?:wear|am wearing) a [a-z]+$/.test(answer)) {
+      return { index: answer.split(' ').length - 1, sense: hat };
+    }
+    return null;
+  }
+
+  function wordSense(prompt, draft, labels, target, source) {
+    if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it') ||
+        typeof prompt !== 'string' || prompt.length > 300 || typeof draft !== 'string' || draft.length > 300 ||
+        !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+        labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
+    const sentence = text => normalise(text).toLowerCase().replace(/[.!?]+$/, '');
+    const text = normalise(draft);
+    const context = headwear(sentence(prompt), sentence(text), !!source);
+    if (!context) return null;
+    const { index, sense } = context;
+    const { 0: from, index: start } = [...text.matchAll(terms)][index];
+    const key = from.toLowerCase();
+    const near = sense.related.includes(key);
+    if (!near && !sense.equivalents.includes(key)) return null;
+    // A literal word takes priority, even inside a grouped tile. A different
+    // error in the sentence is not a reason to change this word.
+    if (labels.some(label => normalise(label).toLowerCase().match(terms)?.includes(key))) return null;
+    let result = null;
+    for (const to of sense.equivalents) {
+      if (to === key) continue;
+      const trial = text.slice(0, start) + to + text.slice(start + from.length);
+      const indices = exactBank(trial, labels, target);
+      if (!indices) continue;
+      if (result) return null;
+      result = near ? { from } : { indices, from, to };
+    }
+    return result;
+  }
+
   function lexicon(code) {
     if (!Object.hasOwn(vocabulary, code)) return null;
     if (lexicons.has(code)) return lexicons.get(code);
@@ -890,7 +945,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, literalBank: exactBank, literalChoice: exactChoice
+    languageKey, wordReader, reviewWord, wordSense, literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

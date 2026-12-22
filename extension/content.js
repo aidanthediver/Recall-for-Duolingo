@@ -1014,6 +1014,16 @@
     return 'Check “' + word + '”.';
   }
 
+  function vocabularyFit(s, draft, lang) {
+    if (!s.bank || lang !== 'en' || !s.root.matches('[data-test~="challenge-translate"]')) return null;
+    const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
+    const tags = new Set([lines[0], ...all(lines[0], '[lang]')].map(el => el.getAttribute('lang'))
+      .filter(Boolean).map(RecallMatch.languageKey));
+    if (tags.size > 1 || tags.has('')) return null;
+    return RecallMatch.wordSense(questionText(s.root), draft, s.labels, lang, [...tags][0] || '');
+  }
+
   function vocabularyMistake(s, draft) {
     if (settings.strict !== true || !s.bank?.isConnected || s.skipRequested ||
         !s.root.matches('[data-test~="challenge-translate"]') ||
@@ -1129,6 +1139,8 @@
     if (number) indices = number.indices;
     const typo = !indices && matchLang && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
+    const sense = !indices && vocabularyFit(s, draft, matchLang);
+    if (sense?.indices) indices = sense.indices;
     const context = trusted && hintContext(s);
     const generation = settings.hintGeneration;
     const started = consent;
@@ -1136,13 +1148,13 @@
       RecallHints.predict(RecallHints.active(settings), context, draft, s.labels);
     // A strong local pattern can also flag a literal distractor. Let the
     // learner submit unchanged on a second Check. Never choose a substitute.
-    if (hint && indices && hint.length <= 16 && !number && !typo && !phrase) {
+    if (hint && indices && hint.length <= 16 && !number && !typo && !phrase && !sense) {
       s.reviewed = draft;
       s.message.textContent = 'Review “' + hint + '” or press Check again.';
       s.input.focus({ preventScroll: true });
       return;
     }
-    const mistake = !indices && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
+    const mistake = !indices && !sense && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));
@@ -1158,7 +1170,8 @@
     if (!indices) {
       if (s.bank) rememberAttempt(s, draft);
       s.input.setAttribute('aria-invalid', 'true');
-      s.message.textContent = unavailable(s, draft, matchLang, hint);
+      s.message.textContent = sense ? 'Try a related word for “' + sense.from + '”.' :
+        unavailable(s, draft, matchLang, hint);
       s.input.focus({ preventScroll: true });
       return;
     }

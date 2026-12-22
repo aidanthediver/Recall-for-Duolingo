@@ -2,7 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, reviewWord, languageKey
+  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wordSense,
+  wrongMeaning, mistakeTile, reviewWord, languageKey
 } = require('../extension/matcher.js');
 
 test('matches the whole choice, preserving the original index', () => {
@@ -564,6 +565,54 @@ test('a typo must be unique, leave all other words intact, and preserve accents'
   for (const labels of [[], null, [null], [''], Array(101).fill('strawberry')]) {
     assert.equal(typoMatch('strawberryy', labels, 'en', true), null);
   }
+});
+
+test('a clear headwear sense can fit an otherwise unmatched English bank', () => {
+  const bank = Object.freeze(['red', 'The', 'coat', 'hat', 'is', 'hat']);
+  for (const source of ['it-IT', '']) {
+    assert.deepEqual(wordSense('Il cappello è rosso.', 'The CAP is red!', bank, 'en-GB', source),
+      { indices: [1, 3, 4, 0], from: 'CAP', to: 'hat' });
+  }
+  assert.deepEqual(wordSense('I cappelli sono verdi.', 'the hats are green',
+    ['green', 'The caps', 'are'], 'en', 'it'), { indices: [1, 2, 0], from: 'hats', to: 'caps' });
+  assert.deepEqual(wordSense('Il cappello non è rosso.', 'the cap is not red',
+    [...bank, 'not'], 'en', 'it'), { indices: [1, 3, 4, 6, 0], from: 'cap', to: 'hat' });
+  assert.deepEqual(wordSense('Indosso un cappello.', 'I wear a cap.',
+    ['I', 'a hat', 'wear'], 'en', 'it'), { indices: [0, 2, 1], from: 'cap', to: 'hat' });
+});
+
+test('a related head covering warrants a hint only when a single alternative fits', () => {
+  const prompt = 'Il cappello è rosso.';
+  const bank = ['The', 'hat', 'is', 'red'];
+  for (const from of ['Beanie', 'helmet']) {
+    const draft = 'The ' + from + ' is red.';
+    assert.deepEqual(wordSense(prompt, draft, bank, 'en', 'it'), { from });
+    assert.equal(wordSense(prompt, draft, [...bank, 'cap'], 'en', 'it'), null);
+    assert.equal(wordSense(prompt, draft, bank.slice(1), 'en', 'it'), null);
+  }
+  assert.deepEqual(wordSense('I cappelli sono rossi', 'the helmets are red',
+    ['The', 'hats', 'are red'], 'en', 'it'), { from: 'helmets' });
+});
+
+test('word senses leave literal tiles, conflicting language and unsupported contexts alone', () => {
+  const prompt = 'Il cappello è rosso.';
+  const draft = 'The cap is red.';
+  const bank = ['The', 'hat', 'is', 'red'];
+  const literal = [...bank, 'cap'];
+  assert.deepEqual(matchBank(draft, literal, 'en'), [0, 4, 2, 3]);
+  for (const [question, answer, labels, target = 'en', source = 'it'] of [
+    [prompt, draft, literal], [prompt, draft, [...bank, 'the cap']],
+    [prompt, draft, bank, 'de'], [prompt, draft, bank, 'en', 'es'], [prompt, draft, bank, 'en', 'bad_tag'],
+    [prompt, draft, bank, ''], [prompt, draft, null], [prompt, draft, [...bank, 4]],
+    [prompt, draft, bank.slice(1)], [prompt, draft, ['The', 'hats', 'is', 'red']],
+    ['Il cappello non è rosso.', draft, bank], [prompt, 'The cap is not red.', [...bank, 'not']],
+    ['I cappelli sono rossi.', draft, bank], [prompt, 'The caps are red.', ['the hats are red']],
+    ['Il cappello è verde.', draft, bank], [prompt, 'The scarf is red.', bank],
+    ['Il cappello del fungo è rosso.', draft, bank], ['Il tetto è rosso.', draft, bank],
+    [prompt, 'The spending cap is red.', [...bank, 'spending']],
+    ['Indosso un cappello.', 'I wear a cap.', ['I wear a hat'], 'en', ''],
+    ['Un cappello', 'a cap', ['a hat'], 'en', '']
+  ]) assert.equal(wordSense(question, answer, labels, target, source), null, String([question, answer, labels]));
 });
 
 test('strict practice requires two distinct, recognised meanings and evidence in the bank', () => {
