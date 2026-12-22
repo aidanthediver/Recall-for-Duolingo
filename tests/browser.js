@@ -343,6 +343,8 @@
     const state = await start(bank);
     const keys = () => ui().querySelector('#accents');
     assert(keys().textContent === 'àèéìòù', 'Missing Italian accents');
+    assert([...keys().children].every(key => key.getBoundingClientRect().width === 32),
+      'Italian accent buttons did not match the lesson key width');
     edit('caf');
     for (const tile of state.options.children) tile.querySelector('span').lang = 'es-MX';
     await frame();
@@ -560,6 +562,7 @@
     await frame();
     assert(visible(input) && input.value === 'Un caffè' && ![...state.options.children].some(visible),
       'The field vanished or the word bank flashed during replacement');
+    assert(ui().querySelector('#check').disabled, 'Check stayed active without a lesson footer');
     state.replaceFooter();
     await frame();
     assert(ui()?.querySelector('textarea') === input && input.value === 'Un caffè' &&
@@ -950,6 +953,37 @@
     items: ['even', 'strawberries', 'Blueberries', 'or', 'now'], correct: 'Blueberries or strawberries'
   };
   for (const dark of [true, false]) {
+    await check('Typing matches the lesson field and controls (' + (dark ? 'dark' : 'light') + ')', async () => {
+      const state = render(library);
+      englishBank(state);
+      const label = state.options.querySelector('button span');
+      Object.assign(label.style, {
+        fontFamily: 'Verdana', fontSize: '19px', fontWeight: '500', lineHeight: '25px',
+        letterSpacing: '0.35px', color: dark ? 'rgb(240, 245, 250)' : 'rgb(40, 50, 60)'
+      });
+      Object.assign(state.next.style, {
+        fontFamily: 'Arial', fontSize: '16px', fontWeight: '800', lineHeight: '21px', letterSpacing: '1px'
+      });
+      await frame();
+      const host = state.root.querySelector('[data-recall="bank"]');
+      assert(host && getComputedStyle(host).marginTop === '0px', 'Extra space above the typing panel');
+      assert(host.hasAttribute('data-recall-dark') === dark, 'Incorrect field theme');
+      for (const [selector, source] of [['textarea', label], ['#reveal', state.next], ['#check', state.next]]) {
+        const actual = getComputedStyle(ui().querySelector(selector));
+        const expected = getComputedStyle(source);
+        for (const key of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']) {
+          assert(actual[key] === expected[key], selector + ' differs from the lesson in ' + key);
+        }
+      }
+      const field = ui().querySelector('textarea');
+      const css = getComputedStyle(field);
+      const height = field.getBoundingClientRect().height;
+      assert(field.placeholder === 'Type in English', 'The field omitted the answer language');
+      assert(css.backgroundColor !== 'rgba(0, 0, 0, 0)' && css.backgroundColor !== 'transparent',
+        'The typing field had no fill');
+      assert(css.borderRadius === '10px' && css.padding === '10px 12px', 'Incorrect field corners or spacing');
+      assert(height >= (innerHeight > 640 ? 86 : 65) && height <= 155, 'Incorrect field height');
+    });
     await check('Both typing controls use the lesson tile style (' + (dark ? 'dark' : 'light') + ')', async () => {
       const { root, options } = render(berries);
       root.prepend(make('span', '', 'NEW WORD'));
@@ -1260,6 +1294,8 @@
     const input = ui()?.querySelector('textarea');
     assert(state.picks.length === 6 && input?.readOnly && visible(input) && input.value === answerText &&
       !visible(lines) && !visible(options) && !visible(selected), 'Correct feedback exposed the tile layout');
+    assert(!visible(ui().querySelector('#check')) && !visible(ui().querySelector('#reveal')),
+      'Typing controls remained visible after correct feedback');
     assert(visible(state.next) && !state.next.disabled && state.next.textContent === 'Continue' &&
       visible(stage.querySelector('[data-test~="blame-correct"]')), 'Native feedback or Continue was hidden');
     state.next.click();

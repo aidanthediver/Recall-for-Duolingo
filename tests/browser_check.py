@@ -156,7 +156,7 @@ def temporary_profile():
 
 
 @contextmanager
-def browser(installing=False):
+def browser(installing=False, window_size='1280,900'):
     chrome = os.getenv('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium')
     if not chrome:
         raise SystemExit('Install Chrome or Chromium, or set CHROME_BIN')
@@ -165,7 +165,7 @@ def browser(installing=False):
         command = ['sh', '-c', 'exec "$@" 3<&0 4>&1 </dev/null >/dev/null', 'sh',
                    chrome, '--headless', '--remote-debugging-pipe', '--no-first-run',
                    '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND',
-                   '--window-size=1280,900', f'--user-data-dir={profile}', 'about:blank']
+                   f'--window-size={window_size}', f'--user-data-dir={profile}', 'about:blank']
         if installing:
             # Restrict extension debugging to this temporary profile and private pipe.
             command.insert(-1, '--enable-unsafe-extension-debugging')
@@ -217,5 +217,7 @@ if __name__ == '__main__':
     if args.install:
         install(args.install)
     else:
-        with browser() as request:
-            lessons(request)
+        for size in ('1280,900', '800,600'):
+            print('Lesson window:', size)
+            with browser(window_size=size) as request:
+                lessons(request)

@@ -472,17 +472,24 @@
     root.append(host);
   }
 
-  // Read only typography and the raised edge. Cloning a lesson button would
-  // also copy its label, shortcuts and the attributes used to identify tiles.
-  function controlStyle(d) {
+  // Copy a small set of resolved styles, never the page's markup, labels,
+  // remote assets, or attributes that the lesson uses to identify controls.
+  function typography(css) {
+    const result = {};
+    for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch',
+      'fontFeatureSettings', 'fontVariationSettings', 'letterSpacing', 'wordSpacing', 'lineHeight']) {
+      if (css[prop]) result[prop] = css[prop];
+    }
+    return result;
+  }
+
+  function controlStyle(d, next) {
     const tile = d.bank && d.items[0];
     const text = getComputedStyle(tile ? tile.querySelector(TILE_TEXT) || tile : d.root);
     const rgb = text.color.match(/\d+/g)?.slice(0, 3).map(Number);
     const dark = rgb?.length === 3 && (rgb[0] + 2 * rgb[1] + rgb[2]) > 560;
-    const style = {};
-    for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'color']) {
-      if (text[prop]) style[prop] = text[prop];
-    }
+    const field = { ...typography(text), color: text.color };
+    const style = { ...field };
     style.borderColor = dark ? '#37464f' : '#e5e5e5';
     if (tile) {
       const face = getComputedStyle(tile);
@@ -499,7 +506,14 @@
       const height = tile.getBoundingClientRect().height;
       if (height >= 40 && height <= 64) style.minHeight = height + 'px';
     }
-    return { style, dark };
+    const face = getComputedStyle(next);
+    const action = typography(getComputedStyle(next.querySelector('span:not([aria-hidden="true"])') || next));
+    const check = { ...action };
+    if (parseFloat(face.borderTopLeftRadius)) check.borderRadius = face.borderTopLeftRadius;
+    const rect = next.getBoundingClientRect();
+    if (rect.height >= 40 && rect.height <= 64) check.minHeight = rect.height + 'px';
+    if (rect.width >= 110 && rect.width <= 200) check.width = rect.width + 'px';
+    return { style, dark, field, action, check };
   }
 
   function reveal(s, allowReturn = false) {
@@ -516,7 +530,10 @@
     const back = node('button', entry.label);
     back.type = 'button';
     back.setAttribute('data-recall-return', '');
-    Object.assign(back.style, s.controls.style);
+    if (s.bank && !s.guided) {
+      back.setAttribute('data-recall-keyboard', '');
+      Object.assign(back.style, s.controls.action);
+    } else Object.assign(back.style, s.controls.style);
     entry.back = back;
     entry.slot = back;
     if (height > 0) {
@@ -581,7 +598,7 @@
     host.setAttribute('lang', 'en');
     // Only the offline demo needs to inspect the field for its simulated lessons.
     const shadow = host.attachShadow({ mode: store?.local ? 'closed' : 'open' });
-    const controls = controlStyle(d);
+    const controls = controlStyle(d, next);
     if (controls.dark) host.setAttribute('data-recall-dark', '');
     if (controls.style.fontFamily) host.style.fontFamily = controls.style.fontFamily;
     const s = { ...d, next, host, shadow, controls, masked: new Set(), busy: false };
@@ -598,7 +615,10 @@
     const input = node('textarea');
     input.rows = d.guided ? 1 : d.bank ? 3 : 2;
     input.value = '';
-    input.placeholder = d.guided ? 'Type or click a tile…' : 'Type your answer…';
+    const heading = clean(d.root.querySelector(HEADER)?.textContent || '');
+    const target = d.bank && instructions[0][1].exec(heading)?.[1];
+    input.placeholder = d.guided ? 'Type or click a tile…' : target ? 'Type in ' + target : 'Type your answer…';
+    if (d.bank) Object.assign(input.style, controls.field);
     input.setAttribute('aria-label', 'Your answer');
     input.setAttribute('aria-describedby', 'message');
     input.setAttribute('autocomplete', 'off');
@@ -613,11 +633,11 @@
     const show = node('button', d.guided ? 'Use tiles only' : d.bank ? 'Use word bank' : 'Show choices');
     show.type = 'button';
     show.id = 'reveal';
-    Object.assign(show.style, controls.style);
+    Object.assign(show.style, d.bank && !d.guided ? controls.action : controls.style);
     const send = node('button', 'Check');
     send.type = 'button';
     send.id = 'check';
-    send.append(node('span', '↵'));
+    Object.assign(send.style, controls.check);
     send.disabled = true;
     const message = node('div');
     message.id = 'message';
@@ -1158,12 +1178,13 @@
   window.addEventListener('blur', () => { enterHeld = false; });
 
   const panelStyle = [
-    ':host{font:inherit;color:inherit;text-align:start;line-height:1.4;--edge:#e5e5e5;--muted:#777;--action:#58cc02;--pressed:#58a700;--ink:#fff}',
-    ':host([data-recall-dark]){--edge:#37464f;--muted:#a1b1ba;--action:#93d333;--pressed:#79b426;--ink:#131f24}',
+    ':host{font:inherit;color:inherit;text-align:start;line-height:1.4;--edge:#e5e5e5;--surface:#f7f7f7;--muted:#6b6b6b;--action:#58cc02;--pressed:#58a700;--ink:#fff}',
+    ':host([data-recall-dark]){--edge:#37464f;--surface:#202f36;--muted:#a1b1ba;--action:#93d333;--pressed:#79b426;--ink:#131f24}',
     '*{box-sizing:border-box}',
     'section{display:flex;flex-direction:column;gap:8px;width:100%;max-width:720px;margin:auto;direction:ltr;container-type:inline-size}',
     'textarea,button{font:inherit;color:inherit;-webkit-appearance:none;appearance:none}',
     'textarea{width:100%;min-height:86px;max-height:28vh;resize:none;overflow:auto;padding:14px 16px;background:transparent;border-radius:15px;border:2px solid var(--edge);font-size:20px;line-height:1.4;outline:none}',
+    ':host([data-recall="bank"]) textarea{background:var(--surface);border-radius:10px;padding:10px 12px;height:clamp(86px,20vh,155px)}',
     'textarea:focus{border-color:#1cb0f6}',
     'textarea[aria-invalid]{border-color:#d88622}',
     'textarea::placeholder{color:inherit;opacity:.55}',
@@ -1174,18 +1195,22 @@
     '.actions,#accents:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap}',
     '.actions{justify-content:space-between;gap:10px}',
     ':host([data-recall-graded]) :is(.actions,#accents){visibility:hidden}',
-    '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;padding:4px}',
-    '#accents button{flex:none;min-width:35px;font-size:17px;font-weight:500;border:2px solid var(--edge);border-bottom-width:4px}',
+    '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:7px 0 3px}',
+    '#accents button{flex:none;width:32px;min-height:32px;padding:0;font-size:15px;color:var(--muted);border:2px solid var(--edge);border-bottom-width:4px}',
+    '#accents button:focus-visible{outline-offset:-3px}',
     // Reserve the feedback line even when empty, so retrying never moves the tiles.
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
     '@container (max-width:270px){#message{height:40px}}',
     '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
+    ':host([data-recall="bank"]) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:6px 0;color:var(--muted);text-transform:uppercase}',
+    ':host([data-recall="bank"]) #reveal::before{content:"";width:24px;height:16px;flex:none;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}',
     '#remember{margin:8px 0}',
     '#check{min-height:50px;padding:8px 20px;border-radius:12px;color:var(--ink);background:var(--action);border-bottom:4px solid var(--pressed);text-transform:uppercase;letter-spacing:.65px}',
     '#check:disabled{opacity:1;background:var(--edge);color:var(--muted);border-color:transparent}',
     'button:enabled:active{transform:translateY(2px);box-shadow:none!important}',
-    '#check span{margin-left:12px;font-size:18px;font-weight:500}',
-    '@media(max-height:640px){section{gap:6px}textarea{min-height:65px;height:82px;padding:8px 12px}#accents button{min-height:30px}}',
+    ':host([data-recall="bank"]) #check{width:150px;max-width:100%;margin-inline-start:auto}',
+    '@container (max-width:360px){:host([data-recall="bank"]) #check{width:auto!important;padding-inline:12px}}',
+    '@media(max-height:640px){section{gap:6px}textarea{min-height:65px;height:82px;padding:8px 12px}:host([data-recall="bank"]) textarea{height:clamp(68px,16vh,100px)}}',
     ':host([data-recall="guided"]) section{flex-flow:row wrap;align-items:center}',
     ':host([data-recall="guided"]) textarea{flex:1 1 180px;min-width:0;min-height:48px;height:48px;padding:10px 12px;font-size:18px;line-height:24px}',
     ':host([data-recall="guided"]) .actions{min-width:0;justify-content:flex-end;margin-inline-start:auto}',
