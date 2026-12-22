@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Recall, a turquoise owl typing on a key</title>
+  <g id="owl">
+    <path fill="#065E83" d="M5 58Q5 35 32 35H96Q123 35 123 58V86C123 112 108 124 83 124H45C20 124 5 112 5 86Z"/>
+    <path fill="#00A7BC" d="M5 44C5 35 11 29 11 11C11 5 14 3 19 6L34 15Q47 11 64 11T94 15L109 6C114 3 117 5 117 11C117 29 123 35 123 44V80C123 104 109 116 83 116H45C19 116 5 104 5 80Z"/>
+    <path fill="#16CECF" d="M5 47C5 34 11 29 11 11C11 5 14 3 19 6L34 15Q47 11 64 11T94 15L109 6C114 3 117 5 117 11C117 29 123 34 123 47V64C123 81 92 91 64 91S5 81 5 64Z"/>
+    <path fill="#78F3E7" d="M38 19Q48 16 60 16C63 16 63 20 60 20Q50 20 40 23C36 24 35 20 38 19Z"/>
+    <path fill="#008CAB" d="M64 35C40 11 13 28 13 55C13 82 40 92 64 81C88 92 115 82 115 55C115 28 88 11 64 35Z"/>
+    <path fill="#FFF" d="M64 39C49 18 17 25 17 53C17 78 41 87 64 75C87 87 111 78 111 53C111 25 79 18 64 39Z"/>
+    <g fill="#0D3049">
+      <rect x="34" y="39" width="21" height="29" rx="10.5"/>
+      <rect x="73" y="39" width="21" height="29" rx="10.5"/>
+    </g>
+    <g fill="#FFF">
+      <circle cx="49" cy="46" r="4.5"/>
+      <circle cx="88" cy="46" r="4.5"/>
+    </g>
+    <path fill="#F48522" d="M54 72Q54 65 64 65T74 72Q74 76 67 83Q64 86 61 83Q54 76 54 72Z"/>
+    <path fill="#FFCB35" d="M54 72Q54 65 64 65T74 72Q64 78 54 72Z"/>
+    <g id="spacebar">
+      <rect fill="#057695" x="26" y="92" width="76" height="19" rx="8"/>
+      <rect fill="#A0EDE8" x="26" y="89" width="76" height="18" rx="7"/>
+      <rect fill="#FFF" x="26" y="89" width="76" height="14" rx="7"/>
+      <path d="M50 96H78" stroke="#0A8EA6" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <path fill="#057B9D" d="M6 75C18 74 42 85 42 96C42 107 20 108 11 98ZM122 75C110 74 86 85 86 96C86 107 108 108 117 98Z"/>
+    <path fill="#16CECF" d="M5 66C10 74 38 80 38 93C38 104 14 101 7 89Q5 85 5 76ZM123 66C118 74 90 80 90 93C90 104 114 101 121 89Q123 85 123 76Z"/>
+  </g>
+</svg>

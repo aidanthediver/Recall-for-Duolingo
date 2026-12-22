@@ -1,0 +1,95 @@
+'use strict';
+
+(async () => {
+  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false };
+  const byId = id => document.getElementById(id);
+  const status = byId('status');
+  const list = byId('edits');
+  const fields = ['from', 'to', 'before', 'after'];
+  const same = (a, b) => a && fields.every(field => a[field] === b[field]);
+  let displayed;
+  let deleting = false;
+
+  function renderEdits(value) {
+    const edits = Array.isArray(value) ? value.filter(edit =>
+      typeof edit?.from === 'string' && typeof edit.to === 'string' &&
+      typeof (edit.before ?? '') === 'string' && typeof (edit.after ?? '') === 'string').slice(0, 50) : [];
+    // A local write also triggers onChanged. Keep keyboard focus on the new row.
+    if (displayed?.length === edits.length && edits.every((edit, i) => same(edit, displayed[i]))) return;
+    displayed = edits;
+    byId('saved').hidden = !edits.length;
+    if (!edits.length) byId('saved').open = false;
+    byId('review').textContent = 'Saved corrections (' + edits.length + ')';
+    list.replaceChildren();
+    edits.forEach((edit, i) => {
+      const phrase = word => [edit.before, word, edit.after].filter(Boolean).join(' ');
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      label.id = 'edit-' + i;
+      label.textContent = phrase(edit.from) + ' → ' + phrase(edit.to);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Forget';
+      button.setAttribute('aria-describedby', label.id);
+      button.addEventListener('click', () => forget(edit, i));
+      row.append(label, button);
+      list.append(row);
+    });
+  }
+
+  async function forget(edit, index) {
+    if (deleting) return;
+    deleting = true;
+    try {
+      // The lesson may have saved another correction since the popup opened.
+      let remaining = [];
+      if (edit) {
+        const { edits } = await chrome.storage.local.get({ edits: [] });
+        const i = edits.findIndex(item => same(item, edit));
+        if (i < 0) return renderEdits(edits);
+        remaining = edits.filter((_, index) => index !== i);
+      }
+      await chrome.storage.local.set({ edits: remaining });
+      renderEdits(remaining);
+      const row = list.children[index] || list.lastElementChild;
+      (row?.lastElementChild || byId('learning')).focus();
+      status.textContent = edit ? 'Correction forgotten.' : 'All corrections forgotten.';
+    } catch {
+      status.textContent = 'Could not forget corrections. Please try again.';
+    } finally {
+      deleting = false;
+    }
+  }
+
+  try {
+    const values = await chrome.storage.local.get({ ...defaults, edits: [] });
+    renderEdits(values.edits);
+    byId('forget-all').addEventListener('click', () => forget());
+    for (const key of Object.keys(defaults)) {
+      const control = byId(key);
+      control.checked = values[key];
+      control.disabled = false;
+      control.addEventListener('change', async () => {
+        control.disabled = true;
+        try {
+          await chrome.storage.local.set({ [key]: control.checked });
+          status.textContent = 'Settings saved on this device.';
+        } catch {
+          control.checked = !control.checked;
+          status.textContent = 'Could not save this setting. Please try again.';
+        } finally {
+          control.disabled = false;
+        }
+      });
+    }
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.edits) renderEdits(changes.edits.newValue);
+      for (const key of Object.keys(defaults)) {
+        if (changes[key]) byId(key).checked = changes[key].newValue ?? defaults[key];
+      }
+    });
+  } catch {
+    status.textContent = 'Open this panel from the installed extension.';
+  }
+})();

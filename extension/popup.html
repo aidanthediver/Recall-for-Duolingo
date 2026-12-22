@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Recall for Duolingo</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/48.png" width="38" height="38" alt="">
+    <div><h1>Recall</h1><span>for Duolingo</span></div>
+  </header>
+  <main>
+    <label class="main">
+      <span>Type from memory<small>Keep choices for new words, chats, and blanks.</small></span>
+      <input type="checkbox" id="enabled" role="switch" checked disabled>
+    </label>
+    <label>
+      <span>Prefer Duolingo’s keyboard<small>Choose “Use word bank” any time it’s available.</small></span>
+      <input type="checkbox" id="native" role="switch" checked disabled>
+    </label>
+    <label>
+      <span>Accent keys<small>Show shortcuts for the answer language when available.</small></span>
+      <input type="checkbox" id="accents" role="switch" checked disabled>
+    </label>
+    <label>
+      <span>Strict vocabulary practice<small>For clear mistakes with recognised nouns, use Skip or submit a wrong tile if Skip is absent. This may cost a heart.</small></span>
+      <input type="checkbox" id="strict" role="switch" disabled>
+    </label>
+    <label>
+      <span>Learn from corrections<small>Save and reuse only corrections you approve on this device.</small></span>
+      <input type="checkbox" id="learning" role="switch" disabled>
+    </label>
+    <details id="saved" hidden>
+      <summary id="review">Saved corrections</summary>
+      <ul id="edits"></ul>
+      <button id="forget-all" type="button">Forget all</button>
+    </details>
+  </main>
+  <footer>
+    <p>Press <kbd>Enter</kbd> to check. When a phrase introduces a new word, click a tile to insert it as you type.</p>
+    <p id="status" role="status"></p>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>
