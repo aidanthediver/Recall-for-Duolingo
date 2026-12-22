@@ -1279,7 +1279,7 @@
     await frame();
     assert(!ui() && visible(native.input), 'A native answer received an extra label');
   });
-  for (const layout of ['separate prompt', 'shared prompt', 'extra control']) {
+  for (const layout of ['separate prompt', 'shared prompt', 'extra control', 'reused wrapper']) {
     await check('The editor replaces the reserved answer space (' + layout + ')', async () => {
       const state = render({
         type: 'translate', prompt: 'No, io sono di Milano.',
@@ -1292,7 +1292,7 @@
       const speaker = make('button', 'challenge-audio', 'Listen');
       const intro = make('div');
       intro.append(speaker, prompt);
-      const shared = layout === 'shared prompt';
+      const shared = layout === 'shared prompt' || layout === 'reused wrapper';
       const group = make(shared ? 'div' : 'section');
       group.setAttribute('role', 'group');
       group.style.minHeight = '235px';
@@ -1337,7 +1337,9 @@
           item.append(token);
           row.append(item);
         }
-        if (shared) {
+        if (layout === 'reused wrapper') {
+          group.replaceChildren(intro, row, options);
+        } else if (shared) {
           const replacement = make('div');
           replacement.append(intro, row, options);
           group.remove();
