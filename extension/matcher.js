@@ -705,6 +705,63 @@
     }
   }
 
+  // Keep the learner's spelling for display. A segmenter can separate
+  // words even when the writing system does not use spaces between them.
+  function wordReader(lang) {
+    const tag = languageKey(lang) ? lang : undefined;
+    const segmenter = typeof Intl.Segmenter === 'function' &&
+      new Intl.Segmenter(tag, { granularity: 'word' });
+    return text => {
+      const words = segmenter
+        ? Array.from(segmenter.segment(text)).filter(part => part.isWordLike).map(part => part.segment)
+        : text.match(/[\p{L}\p{M}\p{N}]+(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*/gu) || [];
+      return words.map(raw => ({ raw, key: lower(normalise(raw), tag) }));
+    };
+  }
+
+  // Only point to a word in the draft. A tile that would fit in its
+  // place is not necessarily the answer the exercise is looking for.
+  function reviewWord(input, labels, lang, bank) {
+    if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 || labels.some(v => typeof v !== 'string' || !v.trim()) ||
+        labels.join(' ').length > 2500) return null;
+    const read = wordReader(lang);
+    const draft = read(input);
+    const options = labels.map(label => read(label).map(w => w.key));
+    const suspects = new Set();
+    if (!bank) {
+      // Compare whole choices independently. Equally close alternatives
+      // must agree on the position, even if the substitutions differ.
+      for (const words of options) {
+        if (words.length !== draft.length) continue;
+        const difference = draft.flatMap((w, i) => w.key === words[i] ? [] : [i]);
+        if (difference.length === 0) return null;
+        if (difference.length === 1) suspects.add(difference[0]);
+      }
+    } else {
+      const available = new Set(options.flat());
+      const english = languageKey(lang) === 'en';
+      const parts = new Set();
+      if (english) {
+        for (const key of available) {
+          if (!key.includes("'")) continue;
+          for (const full of forms.get(key) || []) {
+            for (const part of full.split(' ')) parts.add(part);
+          }
+        }
+      }
+      const bare = new Set([...available].filter(w => w.includes("'")).map(w => w.replaceAll("'", '')));
+      draft.forEach(({ key }, i) => {
+        if (available.has(key) || parts.has(key) || bare.has(key)) return;
+        const short = english && (omitted.get(key) || key);
+        if (short && forms.get(short)?.some(full => full.split(' ').every(w => available.has(w)))) return;
+        suspects.add(i);
+      });
+    }
+    const [index] = suspects;
+    return suspects.size === 1 ? draft[index].raw : null;
+  }
+
   function lexicon(code) {
     if (!Object.hasOwn(vocabulary, code)) return null;
     if (lexicons.has(code)) return lexicons.get(code);
@@ -828,7 +885,8 @@
   }
 
   const api = Object.freeze({
-    matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast, languageKey
+    matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
+    languageKey, wordReader, reviewWord
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

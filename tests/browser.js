@@ -496,6 +496,22 @@
         'The contraction changed the draft or selected extra words');
     });
   }
+  await check('An Italian hint quotes only the draft word and clears on edit', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'The market is here.',
+      items: ['il', 'mercato', 'è', 'qui'], correct: 'il mercato è qui'
+    });
+    const message = ui().querySelector('#message');
+    enter('il merqato è qua', true);
+    await frame();
+    assert(message.textContent === 'Check your wording.', 'An ambiguous hint singled out a word');
+    enter('il merqato è qui', true);
+    await frame();
+    assert(message.textContent === 'Check “merqato”.' && message.getAttribute('role') === 'status' &&
+      !state.picks.length && !state.submissions.length, 'The hint exposed or submitted a choice');
+    edit('il mercato è qui');
+    assert(!message.textContent, 'The hint remained after editing');
+  });
   await check('An omitted apostrophe selects the single contracted market tile', async () => {
     const sample = {
       type: 'translate', prompt: 'C’è un mercato, vero?',
@@ -505,6 +521,9 @@
     for (const invalid of ['theirs a market right', 'theres no market right']) {
       enter(invalid, true);
       await frame();
+      const word = invalid.startsWith('theirs') ? 'theirs' : 'no';
+      assert(ui().querySelector('#message').textContent === 'Check “' + word + '”.',
+        'The hint did not isolate the draft word');
       assert(!state.picks.length && !state.submissions.length &&
         ui().querySelector('textarea').getAttribute('aria-invalid') === 'true',
         'A possessive or a negative was changed into an affirmative answer');
@@ -1102,7 +1121,7 @@
       enter(bad);
       await frame();
       assert(field.value === bad && field.getAttribute('aria-invalid') === 'true' &&
-        message.textContent.length > 0 && message.textContent.length <= 32, 'Unexpected spelling feedback');
+        message.textContent === 'Check “strdsadasawberries”.', 'Unexpected spelling feedback');
       assert(unchanged() && [...options.children].every(visible), 'Feedback moved or concealed the bank');
       assert(!state.picks.length && !state.submissions.length, 'Invalid spelling triggered a submission');
       field.setSelectionRange('Blueberries or '.length, bad.length);
