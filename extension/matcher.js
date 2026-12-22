@@ -133,18 +133,21 @@
   }
   pair("i'm", 'i am');
   pair("let's", 'let us');
+  pair("y'all", 'you all');
+  pair("shan't", 'shall not');
   for (const [suffix, verb, subjects] of [
     ['re', 'are', 'we you they there what where who how'],
-    ['ve', 'have', 'i you we they should could would might must'],
-    ['ll', 'will', 'i you he she it we they there that'],
+    ['ve', 'have', 'i you we they should could would might must who what where how'],
+    ['ll', 'will', 'i you he she it we they there that what where who how when why'],
     ['s', 'is', 'he she it there here that what where who how when why'],
     ['s', 'has', 'he she it there that what where who how'],
-    ['d', 'would', 'i you he she it we they'],
-    ['d', 'had', 'i you he she it we they']
+    ['d', 'would', 'i you he she it we they there that what where who how when why'],
+    ['d', 'had', 'i you he she it we they there that what where who how when why'],
+    ['d', 'did', 'what where who how when why']
   ]) {
     for (const subject of subjects.split(' ')) pair(subject + "'" + suffix, subject + ' ' + verb);
   }
-  for (const verb of 'is are was were do does did have has had could would should must might need'.split(' ')) {
+  for (const verb of 'is are was were do does did have has had could would should must might need dare may ought'.split(' ')) {
     pair(verb + "n't", verb + ' not');
   }
   pair("won't", 'will not');
@@ -152,27 +155,50 @@
   pair("can't", 'cannot');
   pair('cannot', 'can not');
 
-  // Only recover an omitted apostrophe for unambiguous English spellings.
-  // In particular, keep real words such as well, were, ill, cant and wont.
+  for (const subject of 'i you he she it we they'.split(' ')) {
+    pair(subject + "'d've", subject + ' would have');
+  }
+  for (const verb of 'could would should might must'.split(' ')) {
+    pair(verb + "n't've", verb + ' not have');
+  }
+  pair("won't've", 'will not have');
+  pair("can't've", 'can not have');
+
+  // Derive every spelling from the contractions themselves. A compound
+  // such as wouldn't've can be missing either apostrophe or both.
   const omitted = new Map();
+  function registerOmissions(form) {
+    const add = spelling => {
+      if (!omitted.has(spelling)) omitted.set(spelling, form);
+      else if (omitted.get(spelling) !== form) omitted.set(spelling, null);
+    };
+    add(form.replaceAll("'", ''));
+    if (form.indexOf("'") !== form.lastIndexOf("'")) {
+      for (const mark of form.matchAll(/'/g)) add(form.slice(0, mark.index) + form.slice(mark.index + 1));
+    }
+  }
   for (const form of forms.keys()) {
-    if (/^(?:i'm|you're|they're|there's|you'll|they'll|[a-z]+'ve|[a-z]+n't)$/.test(form) &&
-        form !== "can't" && form !== "won't") omitted.set(form.replaceAll("'", ''), form);
+    if (form.includes("'") && !form.includes(' ')) registerOmissions(form);
   }
 
+  const baseVerbs = /^(?:need|feed|breed|bleed|speed|succeed|proceed|exceed|open|listen|happen|threaten|widen|sharpen|strengthen|weaken)$/;
   // Some shortened forms have two readings. A spare auxiliary in the
   // bank is not evidence of intent. Avoid unresolved participles.
   function compatible(short, long, next) {
     if (short === "let's" || !/'[sd]$/.test(short)) return true;
     if (!next) return false;
+    // In questions, 'd can also stand for “did”. Let the complete set of
+    // choices disambiguate it, declining ties between different readings.
+    if (/^(?:how|what|when|where|who|why)'d$/.test(short)) return true;
     const perfect = /^(?:been|got|had|eaten|seen|taken|written|bought|found|gone|lived|studied|worked)$/;
     if (short.endsWith("'s")) {
       if (/^(?:done|gone|left|read|already|just|never|made|lost|broken|known|set|put|cut|run|come|won|given|said)$/.test(next)) return false;
       if (perfect.test(next)) return long.endsWith(' has');
-      if (/ed$/.test(next) && !/^(?:tired|excited|interested|worried|bored|surprised)$/.test(next)) return false;
+      if (/ed$/.test(next) && !/^(?:red|tired|excited|interested|worried|bored|surprised)$/.test(next)) return false;
       return long.endsWith(' is');
     }
     if (/^(?:read|put|cut|set|let|run|come|hit|cost|hurt|shut|left)$/.test(next)) return false;
+    if (baseVerbs.test(next)) return long.endsWith(' would');
     return long.endsWith(' had') === (perfect.test(next) || /(?:ed|en)$/.test(next) || next === 'better');
   }
 
@@ -195,37 +221,40 @@
     return plural ? raw + 's' : null;
   }
 
-  function* variants(text, english) {
+  function* variants(text, english, expand) {
     const words = [...text.matchAll(/[\p{L}\p{M}\p{N}'-]+/gu)];
     for (let i = 0; i < words.length; i++) {
       const { index, 0: raw } = words[i];
       const word = raw.toLowerCase();
       const variant = pluralVariant(words, i);
-      if (variant) yield text.slice(0, index) + variant + text.slice(index + raw.length);
+      if (variant) yield [text.slice(0, index) + variant + text.slice(index + raw.length), expand];
       if (!index && /^(?:oh|ah)$/.test(word) && words.length >= 3 &&
           /^[,!.…\s]+$/u.test(text.slice(raw.length, words[1].index))) {
         const replacement = word === 'oh' ? 'ah' : 'oh';
-        yield (/^[A-Z]/.test(raw) ? replacement[0].toUpperCase() + 'h' : replacement) + text.slice(raw.length);
+        yield [(/^[A-Z]/.test(raw) ? replacement[0].toUpperCase() + 'h' : replacement) + text.slice(raw.length), expand];
       }
       for (const n of [1, 2]) {
         if (n === 2 && words[i + 1]?.index !== index + raw.length + 1) continue;
         const last = words[i + n - 1];
         const end = last.index + last[0].length;
         const from = text.slice(index, end).toLowerCase();
-        const restored = english && n === 1 && words.length > 1 && omitted.get(from);
+        const restored = english && n === 1 && omitted.get(from);
         const key = restored || from;
         const expansions = forms.get(key) || [];
         if (restored) {
-          yield text.slice(0, index) + restored + text.slice(end);
+          yield [text.slice(0, index) + restored + text.slice(end), expand];
           // Prefer the contracted tile. On the next pass the surrounding
           // words decide whether “there’s” means “there is” or “there has”.
           if (expansions.length > 1) continue;
         }
         for (let to of expansions) {
+          // Expand first. Re-expanding a generated “where’d” could turn
+          // an explicit “where did” into “where would”.
+          if (!expand && key.includes("'")) continue;
           const [short, long] = key.includes("'") ? [key, to] : [to, key];
           if (!compatible(short, long, words[i + n]?.[0].toLowerCase())) continue;
           if (/^[A-Z]/.test(raw)) to = to[0].toUpperCase() + to.slice(1);
-          yield text.slice(0, index) + to + text.slice(end);
+          yield [text.slice(0, index) + to + text.slice(end), expand && !to.includes("'")];
         }
       }
     }
@@ -252,21 +281,68 @@
     return result;
   }
 
+  // An exact literal answer always wins. Use the supplied spellings to
+  // handle several omissions together without growing the variant search.
+  const terms = /[\p{L}\p{M}\p{N}'-]+/gu;
+  function restoreSpelling(text, labels, lang, exact) {
+    const english = /^en(?:-|$)/i.test(lang);
+    const available = new Set(lower(normalise(labels.join(' ')), lang).match(terms));
+    const spellings = new Map();
+    for (const word of available) {
+      if (!/^\p{L}[\p{L}\p{M}]*(?:'[\p{L}\p{M}]+)+$/u.test(word)) continue;
+      const bare = word.replaceAll("'", '');
+      // Avoid treating ordinary possessives as contractions. Never use
+      // English expansions to interpret an exercise in a different language.
+      if (english && word.endsWith("'s") && !forms.has(word)) continue;
+      if (!english && omitted.has(bare)) continue;
+      spellings.set(bare, spellings.has(bare) ? null : word);
+    }
+    const restored = text.replace(terms, raw => {
+      const word = lower(raw, lang);
+      if (available.has(word)) return raw;
+      if (spellings.has(word)) return spellings.get(word) || raw;
+      return (english && omitted.get(word)) || raw;
+    });
+    if (restored === text) return null;
+    const direct = exact(restored, labels, lang);
+    if (direct) return { wording: restored, indices: direct };
+    if (!english) return null;
+
+    const words = lower(restored, lang).match(terms) || [];
+    let index = 0;
+    const wording = restored.replace(terms, raw => {
+      const word = words[index++];
+      if (!word.includes("'") || available.has(word) || !forms.has(word)) return raw;
+      const readings = forms.get(word).filter(full => compatible(word, full, words[index]) &&
+        full.split(' ').every(part => available.has(part)));
+      return readings.length === 1 ? readings[0] : raw;
+    });
+    if (wording === restored) return null;
+    const indices = exact(wording, labels, lang);
+    return indices ? { wording, indices } : null;
+  }
+
   // Try the smallest number of changes first. Require a complete match,
   // using only available tiles. Bound combinations for long answers.
   function equivalent(input, labels, lang, exact) {
-    if ((lang && !/^en(?:-[a-z\d]{1,8})*$/i.test(lang)) || typeof input !== 'string' ||
-        input.length > 500 || !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+    if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string') || labels.join(' ').length > 2500) return null;
     const draft = normalise(input);
+    if (lang && !languageKey(lang)) return null;
+    if (lang && !/^en(?:-|$)/i.test(lang)) return restoreSpelling(draft, labels, lang, exact);
     const tidy = draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
       .replace(/([a-z])[`´′‛](?=(?:m|ll|d|re|s|ve|t)\b)/gi, "$1'")
       .replace(/([a-z])\s*'\s*(m|ll|d|re|s|ve|t)\b/gi, "$1'$2");
     const seen = new Set([tidy]);
-    let level = [tidy];
+    let level = [[tidy, true]];
     if (tidy !== draft) {
       const indices = exact(tidy, labels, lang);
       if (indices) return { wording: tidy, indices };
+    }
+    if (lang) {
+      const spelling = restoreSpelling(tidy, labels, lang, exact);
+      if (spelling) return spelling;
     }
     if (exact === exactBank) {
       const article = articleMatch(tidy, labels, lang);
@@ -275,12 +351,12 @@
     for (let depth = 0; depth < 4 && level.length; depth++) {
       let result = null;
       const next = [];
-      for (const value of level) {
-        for (const wording of variants(value, !!lang)) {
+      for (const [value, expand] of level) {
+        for (const [wording, canExpand] of variants(value, !!lang, expand)) {
           if (seen.has(wording)) continue;
           if (seen.size >= 32) return null;
           seen.add(wording);
-          next.push(wording);
+          next.push([wording, canExpand]);
           const indices = exact(wording, labels, lang);
           if (!indices) continue;
           if (result && result.indices.join() !== indices.join()) return null;
@@ -336,7 +412,7 @@
     const verb = match[3].toLowerCase();
     if (/^(?:am|are|is|was|were|be|been|do|did|does|have|had|can|could|may|might|must|shall|should|will|would|not|never)$/.test(verb) ||
         /^(?:ate|bought|brought|came|drank|felt|found|gave|got|knew|left|made|met|ran|said|saw|sent|spoke|took|went|wrote)$/.test(verb) ||
-        (/(?:ed|ing|s)$/.test(verb) && !/^(?:need|feed|breed|bleed|speed|succeed|proceed|exceed)$/.test(verb))) return null;
+        (/(?:ed|ing|s)$/.test(verb) && !baseVerbs.test(verb))) return null;
     const subject = match[2].toLowerCase();
     const first = subject === 'i' ? 'I' : subject;
     const start = match[1] ? first[0].toUpperCase() + first.slice(1) : 'Do ' + first;
