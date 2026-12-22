@@ -30,13 +30,18 @@
     sl: 'čšž', et: 'äöõüšž', lt: 'ąčęėįšųūž', lv: 'āčēģīķļņšūž', eo: 'ĉĝĥĵŝŭ',
     el: 'άέήίόύώϊϋΐΰ', vi: 'ăâđêôơư', haw: 'āēīōūʻ', mi: 'āēīōū'
   }));
-  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false, edits: [] };
+  const defaults = {
+    enabled: true, native: true, accents: true, learning: false, strict: false, edits: [],
+    personalised: false, hintModel: [], hintGeneration: '', hintEpoch: ''
+  };
   const store = globalThis.chrome?.storage;
   const settings = { ...defaults };
   let settingsReady = !store?.local;
   const arrivals = new WeakMap();
   const pending = new Set();
   let correction = null;
+  let pattern = null;
+  let consent = 0;
   let answerNote = null;
   let current = null;
   let skipped = null;
@@ -821,6 +826,7 @@
     show.addEventListener('click', () => { if (!s.busy) reveal(s, true); });
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
+      s.reviewed = null;
       message.textContent = '';
       send.disabled = s.busy || !s.next.isConnected || !input.value.trim();
       input.removeAttribute('aria-invalid');
@@ -924,8 +930,47 @@
     return true;
   }
 
-  function unavailable(s, draft, lang) {
-    const word = RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank);
+  // Read only the current translation. A missing prompt language has
+  // its own bucket. Never mix it with an explicitly labelled course.
+  function hintContext(s) {
+    if (settings.personalised !== true || !s.bank || !store?.local ||
+        !s.root.matches('[data-test~="challenge-translate"]')) return null;
+    const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
+    const tags = el => new Set([el, ...all(el, '[lang]')].map(item => item.getAttribute('lang'))
+      .filter(Boolean).map(RecallMatch.languageKey));
+    const source = tags(lines[0]);
+    const target = tags(s.bank);
+    target.add(RecallMatch.languageKey(s.lang));
+    const heading = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
+    if (heading) target.add(RecallMatch.languageKey(heading));
+    if (source.size > 1 || source.has('') || target.size !== 1 || target.has('')) return null;
+    const prompt = clean(lines[0].innerText || '');
+    if (!prompt || prompt.length > 300 || prompt !== questionText(s.root)) return null;
+    return { prompt, source: [...source][0] || '', target: [...target][0] };
+  }
+
+  function reviewPattern(root) {
+    const p = pattern;
+    if (!p) return;
+    if (!settings.enabled || settings.personalised !== true || p.generation !== settings.hintGeneration ||
+        root !== p.root || promptKey(root) !== p.prompt ||
+        all(document, '[data-test~="blame-incorrect"]').some(visible)) {
+      pattern = null;
+      return;
+    }
+    const grades = all(document, '[data-test~="blame-correct"]').filter(visible);
+    if (!grades.length) return;
+    pattern = null;
+    if (grades.length === 1) {
+      RecallHints.save(store.local, p.context, p.answer, p.generation).catch(() => {
+        // Optional learning must never interrupt a lesson.
+      });
+    }
+  }
+
+  function unavailable(s, draft, lang, hint) {
+    const word = RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank) || hint;
     if (!word || word.length > 22) return 'Check your wording.';
     if (/^\p{N}{1,6}$/u.test(word) ||
         (/^en(?:-|$)/i.test(lang) && /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)$/i.test(word)) ||
@@ -1050,6 +1095,19 @@
     if (number) indices = number.indices;
     const typo = !indices && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
+    const context = trusted && hintContext(s);
+    const generation = settings.hintGeneration;
+    const started = consent;
+    const hint = context && !s.carried && s.reviewed !== draft &&
+      RecallHints.predict(RecallHints.active(settings), context, draft, s.labels);
+    // A strong local pattern can also flag a literal distractor. Let the
+    // learner submit unchanged on a second Check. Never choose a substitute.
+    if (hint && indices && hint.length <= 16 && !number && !typo && !phrase) {
+      s.reviewed = draft;
+      s.message.textContent = 'Review “' + hint + '” or press Check again.';
+      s.input.focus({ preventScroll: true });
+      return;
+    }
     const mistake = !indices && !s.carried && trusted && vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
@@ -1066,11 +1124,12 @@
     if (!indices) {
       if (s.bank) rememberAttempt(s, draft);
       s.input.setAttribute('aria-invalid', 'true');
-      s.message.textContent = unavailable(s, draft, matchLang);
+      s.message.textContent = unavailable(s, draft, matchLang, hint);
       s.input.focus({ preventScroll: true });
       return;
     }
     s.busy = true;
+    s.message.textContent = '';
     const originalAction = clean(s.next.textContent);
     s.input.readOnly = true;
     s.show.disabled = s.send.disabled = true;
@@ -1117,6 +1176,14 @@
           if (answerNote === pendingNote && !pendingNote.host) answerNote = null;
         }, 3000);
       }
+      if (context && !mistake && started === consent && settings.personalised === true) {
+        const space = tileSpacing(context.target);
+        const answer = indices.map(i => matchedLabels[i])
+          .reduce((left, right) => left + space(left, right) + right, '');
+        // Record the actual tile wording, never the user's raw keystrokes.
+        const attempt = pattern = { root: s.root, prompt: s.prompt, generation, context, answer };
+        setTimeout(() => { if (pattern === attempt) pattern = null; }, 3000);
+      }
       s.next.click();
       if (s.bank && !s.guided) {
         // Check, the feedback shell, and the grade can arrive in separate
@@ -1145,6 +1212,7 @@
     clearPending();
     if (manualMode && (!settings.enabled || feedback())) manualMode = null;
     if (!settings.enabled) {
+      pattern = null;
       reviewAnswer(null);
       unmount();
       clearSkipped();
@@ -1162,6 +1230,7 @@
     }
     const shown = all(document, ROOT).filter(visible);
     const root = shown.length === 1 ? shown[0] : null;
+    reviewPattern(root);
     reviewAnswer(root);
     // Duolingo may animate both questions together. Keep the outgoing
     // controls masked until its replacement is the sole visible exercise.
@@ -1489,6 +1558,14 @@
         settings[key] = changes[key].newValue ?? defaults[key];
       }
       if (current) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
+      if (changes.personalised || changes.hintGeneration || changes.enabled) {
+        consent++;
+        pattern = null;
+        if (current?.reviewed) {
+          current.reviewed = null;
+          current.message.textContent = '';
+        }
+      }
       if (changes.enabled || changes.native) {
         enterHeld = false;
         clearSkipped();

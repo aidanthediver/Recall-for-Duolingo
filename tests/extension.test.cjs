@@ -11,7 +11,7 @@ const manifest = JSON.parse(source('manifest.json'));
 test('all manifest assets exist and scripts load in the required order', () => {
   assert.equal(manifest.manifest_version, 3);
   const spec = manifest.content_scripts[0];
-  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'content.js']);
+  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'content.js']);
   const files = [...spec.js, ...spec.css, ...Object.values(manifest.icons), manifest.action.default_popup];
   for (const file of files) assert.ok(existsSync(path.join(base, file)), file);
   for (const match of source('popup.html').matchAll(/(?:src|href)="([^"]+)"/g)) {
@@ -25,7 +25,7 @@ test('scope is limited to Duolingo pages and local settings', () => {
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.content_scripts.length, 1);
   assert.deepEqual(manifest.content_scripts[0].matches, ['https://www.duolingo.com/*', 'https://duolingo.com/*']);
-  for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'popup.js']) {
+  for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'popup.js']) {
     assert.doesNotMatch(source(file), /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage)\b/);
   }
 });
@@ -49,4 +49,103 @@ test('a delayed settings read respects changes made while the lesson loads', asy
     assert.equal(settings.strict, strict);
     assert.equal(settings.accents, false);
   }
+});
+
+async function feedbackFixture() {
+  // Seed an attempt inside the isolated closure. Exercise its real prompt
+  // identity, visibility checks, and hand-off to the local hint store.
+  const script = source('content.js').replace(/\}\)\(\);\s*$/, `
+    return {
+      settings, reviewPattern,
+      begin(root, context, answer) {
+        pattern = { root, prompt: promptKey(root), generation: settings.hintGeneration, context, answer };
+      }
+    };
+  })();`);
+  const marker = { isConnected: true, getClientRects: () => [{}], visibility: 'visible' };
+  const prompt = { textContent: 'Un caffè' };
+  const root = { ...marker, getAttribute: () => 'challenge challenge-translate', querySelectorAll: () => [prompt] };
+  const correct = [], incorrect = [], saves = [];
+  const document = {
+    querySelectorAll(selector) {
+      if (selector === '[data-test~="blame-correct"]') return correct;
+      if (selector === '[data-test~="blame-incorrect"]') return incorrect;
+      if (selector === '[data-test~="challenge"]') return [root];
+      return [];
+    }
+  };
+  const local = { get: async () => ({ enabled: true, personalised: true, hintGeneration: 'original' }) };
+  let changed;
+  const { settings, begin, reviewPattern } = vm.runInNewContext(script, {
+    chrome: { storage: { local, onChanged: { addListener(fn) { changed = fn; } } } },
+    document, getComputedStyle: el => el, window: { addEventListener() {} },
+    MutationObserver: class { observe() {} }, queueMicrotask() {},
+    RecallHints: { async save(...args) { saves.push(args); } }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const context = { prompt: prompt.textContent, source: 'it', target: 'en' };
+  const answer = 'a coffee';
+  begin(root, context, answer);
+  return { root, prompt, marker, correct, incorrect, saves, settings, changed, reviewPattern, local, context, answer };
+}
+
+test('personalised hints wait for one visible correct grade and save the same attempt once', async () => {
+  const f = await feedbackFixture();
+  f.reviewPattern(f.root);
+  f.correct.push({ ...f.marker, isConnected: false }, { ...f.marker, getClientRects: () => [] },
+    { ...f.marker, visibility: 'hidden' });
+  f.incorrect.push({ ...f.marker, visibility: 'hidden' });
+  f.reviewPattern(f.root);
+  assert.equal(f.saves.length, 0);
+  f.correct.push(f.marker);
+  f.reviewPattern(f.root);
+  f.reviewPattern(f.root);
+  assert.deepEqual(f.saves, [[f.local, f.context, f.answer, 'original']]);
+});
+
+test('incorrect or conflicting feedback cannot teach a pattern, even if the grade changes', async () => {
+  for (const conflicting of [false, true]) {
+    const f = await feedbackFixture();
+    f.incorrect.push(f.marker);
+    if (conflicting) f.correct.push({ ...f.marker });
+    f.reviewPattern(f.root);
+    f.incorrect.length = 0;
+    if (!conflicting) f.correct.push(f.marker);
+    f.reviewPattern(f.root);
+    assert.equal(f.saves.length, 0);
+  }
+  const f = await feedbackFixture();
+  f.correct.push(f.marker, { ...f.marker });
+  f.reviewPattern(f.root);
+  f.correct.pop();
+  f.reviewPattern(f.root);
+  assert.equal(f.saves.length, 0, 'Two visible grades were attributed to one answer');
+});
+
+test('changing the exercise or opting out discards an ungraded hint attempt', async () => {
+  for (const change of ['missing root', 'replacement root', 'new prompt', 'enabled', 'personalised', 'reset']) {
+    const f = await feedbackFixture();
+    let active = f.root;
+    if (change === 'missing root') active = null;
+    if (change === 'replacement root') active = { ...f.root };
+    if (change === 'new prompt') f.prompt.textContent = 'Un tè';
+    if (change === 'enabled' || change === 'personalised') f.settings[change] = false;
+    if (change === 'reset') f.settings.hintGeneration = 'new';
+    f.reviewPattern(active);
+    f.prompt.textContent = 'Un caffè';
+    f.settings.enabled = f.settings.personalised = true;
+    f.settings.hintGeneration = 'original';
+    f.correct.push(f.marker);
+    f.reviewPattern(f.root);
+    assert.equal(f.saves.length, 0, change);
+  }
+});
+
+test('pausing personalised hints between grades invalidates an attempt even after resuming', async () => {
+  const f = await feedbackFixture();
+  f.changed({ personalised: { newValue: false } }, 'local');
+  f.changed({ personalised: { newValue: true } }, 'local');
+  f.correct.push(f.marker);
+  f.reviewPattern(f.root);
+  assert.equal(f.saves.length, 0);
 });

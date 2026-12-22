@@ -1,10 +1,11 @@
 'use strict';
 
 (async () => {
-  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false };
+  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false, personalised: false };
   const byId = id => document.getElementById(id);
   const status = byId('status');
   const list = byId('edits');
+  const clearHints = byId('clear-hints');
   const fields = ['from', 'to', 'before', 'after'];
   const same = (a, b) => a && fields.every(field => a[field] === b[field]);
   let displayed;
@@ -61,8 +62,31 @@
     }
   }
 
+  function showHistory(model) {
+    clearHints.hidden = !Array.isArray(model) || !model.length;
+  }
+
+  async function clearHistory() {
+    if (clearHints.disabled || clearHints.hidden) return;
+    clearHints.disabled = true;
+    try {
+      // Mark a new generation so pending lessons can discard their old updates.
+      await chrome.storage.local.set({ hintModel: [], hintGeneration: crypto.randomUUID() });
+      showHistory([]);
+      byId('personalised').focus();
+      status.textContent = 'Hint history cleared.';
+    } catch {
+      status.textContent = 'Could not clear hint history. Please try again.';
+    } finally {
+      clearHints.disabled = false;
+    }
+  }
+
   try {
-    const values = await chrome.storage.local.get({ ...defaults, edits: [] });
+    const values = await chrome.storage.local.get({ ...defaults, edits: [], hintModel: [] });
+    showHistory(values.hintModel);
+    clearHints.disabled = false;
+    clearHints.addEventListener('click', clearHistory);
     renderEdits(values.edits);
     byId('forget-all').addEventListener('click', () => forget());
     for (const key of Object.keys(defaults)) {
@@ -73,7 +97,9 @@
         control.disabled = true;
         try {
           await chrome.storage.local.set({ [key]: control.checked });
-          status.textContent = 'Settings saved on this device.';
+          status.textContent = key === 'personalised' && !control.checked
+            ? 'Personalised hints and pattern learning paused.'
+            : 'Setting saved in this browser profile.';
         } catch {
           control.checked = !control.checked;
           status.textContent = 'Could not save this setting. Please try again.';
@@ -85,6 +111,7 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes.edits) renderEdits(changes.edits.newValue);
+      if (changes.hintModel) showHistory(changes.hintModel.newValue);
       for (const key of Object.keys(defaults)) {
         if (changes[key]) byId(key).checked = changes[key].newValue ?? defaults[key];
       }

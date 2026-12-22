@@ -31,11 +31,19 @@ When a draft does not fit, Recall can point to one word you typed, for example, 
 
 Strict checks cover [selected nouns](extension/vocabulary.js) across 32 languages. Sentence checks are more limited. If Recall cannot establish a mistake, you can edit your answer.
 
+## Personalised hints
+
+Turn on **Personalised hints** to let Recall learn from word-bank translations you submit through Recall. This setting is off by default. The model learns only after Duolingo marks the answer correct. It counts adjacent words in accepted translations and how often they occur with words in the current prompt. It can use those patterns in a new sentence, even if the word you typed is one of the choices.
+
+A hint asks you to review your own word. Edit it, or press **Check** again to submit an unchanged answer that fits the choices. The model cannot replace a word, skip a question, or grade an answer. It needs repeated and contrasting examples. Hints can be mistaken or miss errors. Duolingo still decides whether your answer is correct.
+
 ## Privacy
 
-Learning is off by default and supports selected corrections in English answers. Enable **Learn from corrections** in Recall’s menu. After Duolingo accepts a correction, click **Remember** if offered.
+**Learn from corrections** is a separate option for English answers. It is off by default. When enabled, you can click **Remember** after Duolingo accepts an eligible correction.
 
-Recall matches answers locally without requesting lesson history. It stores settings and up to 50 approved corrections on this device. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
+Recall processes the current exercise locally. It does not fetch lesson history or send training data to a server. Your browser profile stores your settings and up to 50 approved corrections. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
+
+Personalised hints use a separate table of up to 4,096 hashed patterns and counts in this browser profile. The table contains no plain-text prompts or answers. Hashing does not make the patterns anonymous. People sharing a browser profile share the model. Switch **Personalised hints** off to pause both learning and hints. Use **Clear hint history** to delete the counts without removing saved corrections.
 
 ## Help and development
 
