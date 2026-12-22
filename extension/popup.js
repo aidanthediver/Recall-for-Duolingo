@@ -1,7 +1,11 @@
 'use strict';
 
 (async () => {
-  const defaults = { enabled: true, native: true, accents: true, learning: false, strict: false, personalised: false };
+  const defaults = {
+    enabled: true, native: true, accents: true, translations: true, guided: true, choices: true,
+    contractions: true, typos: true, grammar: true, synonyms: true,
+    learning: false, strict: false, hints: true, personalised: false
+  };
   const byId = id => document.getElementById(id);
   const status = byId('status');
   const list = byId('edits');
@@ -66,6 +70,13 @@
     clearHints.hidden = !Array.isArray(model) || !model.length;
   }
 
+  // Keep the preference checked while paused. Clearing history is independent.
+  function showHintSettings() {
+    const paused = !byId('hints').checked;
+    byId('personalised').disabled = paused;
+    byId('paused').hidden = !paused;
+  }
+
   async function clearHistory() {
     if (clearHints.disabled || clearHints.hidden) return;
     clearHints.disabled = true;
@@ -73,7 +84,7 @@
       // Mark a new generation so pending lessons can discard their old updates.
       await chrome.storage.local.set({ hintModel: [], hintGeneration: crypto.randomUUID() });
       showHistory([]);
-      byId('personalised').focus();
+      byId(byId('hints').checked ? 'personalised' : 'hints').focus();
       status.textContent = 'Hint history cleared.';
     } catch {
       status.textContent = 'Could not clear hint history. Please try again.';
@@ -97,17 +108,23 @@
         control.disabled = true;
         try {
           await chrome.storage.local.set({ [key]: control.checked });
-          status.textContent = key === 'personalised' && !control.checked
-            ? 'Personalised hints and pattern learning paused.'
-            : 'Setting saved in this browser profile.';
+          if (key === 'hints' && !control.checked) {
+            status.textContent = 'Hints and pattern learning paused. Strict practice and saved corrections are unchanged.';
+          } else if (key === 'personalised' && !control.checked) {
+            status.textContent = 'Personalised hints and pattern learning paused.';
+          } else {
+            status.textContent = 'Setting saved in this browser profile.';
+          }
         } catch {
           control.checked = !control.checked;
           status.textContent = 'Could not save this setting. Please try again.';
         } finally {
           control.disabled = false;
+          if (key === 'hints' || key === 'personalised') showHintSettings();
         }
       });
     }
+    showHintSettings();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes.edits) renderEdits(changes.edits.newValue);
@@ -115,6 +132,7 @@
       for (const key of Object.keys(defaults)) {
         if (changes[key]) byId(key).checked = changes[key].newValue ?? defaults[key];
       }
+      if (changes.hints) showHintSettings();
     });
   } catch {
     status.textContent = 'Open this panel from the installed extension.';

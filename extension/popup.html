@@ -13,23 +13,57 @@
   </header>
   <main>
     <label class="main">
-      <span>Type from memory<small>Keep choices for new words, chats, and blanks.</small></span>
+      <span>Type from memory<small>Keep choices for chats and fill-in-the-blank tasks.</small></span>
       <input type="checkbox" id="enabled" role="switch" checked disabled>
     </label>
     <label>
-      <span>Prefer Duolingo’s keyboard<small>Choose “Use word bank” any time it’s available.</small></span>
+      <span>Prefer Duolingo’s keyboard<small>Switch back to the word bank when available.</small></span>
       <input type="checkbox" id="native" role="switch" checked disabled>
     </label>
     <label>
-      <span>Accent keys<small>Show shortcuts for the answer language when available.</small></span>
+      <span>Accent keys<small>Show shortcuts for supported languages.</small></span>
       <input type="checkbox" id="accents" role="switch" checked disabled>
     </label>
+    <details class="options">
+      <summary>Exercise types</summary>
+      <label>
+        <span>Familiar word banks</span>
+        <input type="checkbox" id="translations" role="switch" checked disabled>
+      </label>
+      <label>
+        <span>Phrases with new words</span>
+        <input type="checkbox" id="guided" role="switch" checked disabled>
+      </label>
+      <label>
+        <span>Supported multiple-choice questions</span>
+        <input type="checkbox" id="choices" role="switch" checked disabled>
+      </label>
+    </details>
+    <details class="options">
+      <summary>Answer matching</summary>
+      <label>
+        <span>Contractions and missing apostrophes</span>
+        <input type="checkbox" id="contractions" role="switch" checked disabled>
+      </label>
+      <label>
+        <span>Minor typos and missing spaces</span>
+        <input type="checkbox" id="typos" role="switch" checked disabled>
+      </label>
+      <label>
+        <span>Grammar, agreement, and number</span>
+        <input type="checkbox" id="grammar" role="switch" checked disabled>
+      </label>
+      <label>
+        <span>Equivalent wording</span>
+        <input type="checkbox" id="synonyms" role="switch" checked disabled>
+      </label>
+    </details>
     <label>
       <span>Strict vocabulary practice<small>For clear mistakes with recognised nouns, use Skip or submit a wrong tile if Skip is absent. This may cost a heart.</small></span>
       <input type="checkbox" id="strict" role="switch" disabled>
     </label>
     <label>
-      <span>Learn from corrections<small>Save and reuse English corrections you approve in this browser profile.</small></span>
+      <span>Learn from corrections<small>Reuse English corrections you approve in this browser profile.</small></span>
       <input type="checkbox" id="learning" role="switch" disabled>
     </label>
     <details id="saved" hidden>
@@ -38,13 +72,17 @@
       <button id="forget-all" type="button">Forget all</button>
     </details>
     <label>
-      <span>Personalised hints<small>Learn from word-bank answers Duolingo accepts in Recall. Patterns stay in this browser profile and help you review words.</small></span>
+      <span>Word hints<small>Flag a word to review only after Check. Take as long as you need.</small></span>
+      <input type="checkbox" id="hints" role="switch" checked disabled>
+    </label>
+    <label>
+      <span>Personalised hints <span id="paused" hidden>(paused)</span><small>Learn from accepted word-bank answers in Recall. Patterns stay in this browser profile.</small></span>
       <input type="checkbox" id="personalised" role="switch" disabled>
     </label>
     <button id="clear-hints" type="button" hidden disabled>Clear hint history</button>
   </main>
   <footer>
-    <p>Press <kbd>Enter</kbd> to check. When a phrase introduces a new word, click a tile to insert it as you type.</p>
+    <p>Press <kbd>Enter</kbd> to check. For new words, click a tile to insert it.</p>
     <p id="status" role="status"></p>
   </footer>
   <script src="popup.js"></script>

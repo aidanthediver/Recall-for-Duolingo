@@ -221,18 +221,19 @@
     return plural ? raw + 's' : null;
   }
 
-  function* variants(text, english, expand) {
+  function* variants(text, english, expand, settings) {
     const words = [...text.matchAll(/[\p{L}\p{M}\p{N}'-]+/gu)];
     for (let i = 0; i < words.length; i++) {
       const { index, 0: raw } = words[i];
       const word = raw.toLowerCase();
-      const variant = pluralVariant(words, i);
+      const variant = settings.grammar !== false && pluralVariant(words, i);
       if (variant) yield [text.slice(0, index) + variant + text.slice(index + raw.length), expand];
-      if (!index && /^(?:oh|ah)$/.test(word) && words.length >= 3 &&
+      if (settings.synonyms !== false && !index && /^(?:oh|ah)$/.test(word) && words.length >= 3 &&
           /^[,!.…\s]+$/u.test(text.slice(raw.length, words[1].index))) {
         const replacement = word === 'oh' ? 'ah' : 'oh';
         yield [(/^[A-Z]/.test(raw) ? replacement[0].toUpperCase() + 'h' : replacement) + text.slice(raw.length), expand];
       }
+      if (settings.contractions === false) continue;
       for (const n of [1, 2]) {
         if (n === 2 && words[i + 1]?.index !== index + raw.length + 1) continue;
         const last = words[i + n - 1];
@@ -324,14 +325,15 @@
 
   // Try the smallest number of changes first. Require a complete match,
   // using only available tiles. Bound combinations for long answers.
-  function equivalent(input, labels, lang, exact) {
+  function equivalent(input, labels, lang, exact, settings) {
     if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string') || labels.join(' ').length > 2500) return null;
     const draft = normalise(input);
     if (lang && !languageKey(lang)) return null;
-    if (lang && !/^en(?:-|$)/i.test(lang)) return restoreSpelling(draft, labels, lang, exact);
-    const tidy = draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
+    const contractions = settings.contractions !== false;
+    if (lang && !/^en(?:-|$)/i.test(lang)) return contractions ? restoreSpelling(draft, labels, lang, exact) : null;
+    const tidy = !contractions ? draft : draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
       .replace(/([a-z])[`´′‛](?=(?:m|ll|d|re|s|ve|t)\b)/gi, "$1'")
       .replace(/([a-z])\s*'\s*(m|ll|d|re|s|ve|t)\b/gi, "$1'$2");
     const seen = new Set([tidy]);
@@ -340,11 +342,11 @@
       const indices = exact(tidy, labels, lang);
       if (indices) return { wording: tidy, indices };
     }
-    if (lang) {
+    if (lang && contractions) {
       const spelling = restoreSpelling(tidy, labels, lang, exact);
       if (spelling) return spelling;
     }
-    if (exact === exactBank) {
+    if (settings.grammar !== false && exact === exactBank) {
       const article = articleMatch(tidy, labels, lang);
       if (article) return article;
     }
@@ -352,7 +354,7 @@
       let result = null;
       const next = [];
       for (const [value, expand] of level) {
-        for (const [wording, canExpand] of variants(value, !!lang, expand)) {
+        for (const [wording, canExpand] of variants(value, !!lang, expand, settings)) {
           if (seen.has(wording)) continue;
           if (seen.size >= 32) return null;
           seen.add(wording);
@@ -369,12 +371,12 @@
     return null;
   }
 
-  function matchBank(input, labels, lang) {
-    return exactBank(input, labels, lang) || equivalent(input, labels, lang, exactBank)?.indices || null;
+  function matchBank(input, labels, lang, settings = {}) {
+    return exactBank(input, labels, lang) || equivalent(input, labels, lang, exactBank, settings)?.indices || null;
   }
 
-  function matchChoice(input, labels, lang) {
-    return exactChoice(input, labels, lang) || equivalent(input, labels, lang, exactChoice)?.indices || null;
+  function matchChoice(input, labels, lang, settings = {}) {
+    return exactChoice(input, labels, lang) || equivalent(input, labels, lang, exactChoice, settings)?.indices || null;
   }
 
   // A location adjunct is distinct from a verb's object. For example,
@@ -419,7 +421,7 @@
     return (start + text.slice((match[1] || '').length + subject.length)).replace(/[.!?]?$/, '?');
   }
 
-  function suggestBank(input, labels, lang, question = false) {
+  function suggestBank(input, labels, lang, question = false, settings = {}) {
     if ((lang && !/^en(?:-[a-z\d]{1,8})*$/i.test(lang)) || typeof input !== 'string' || input.length > 500 ||
         !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || v.length > 500 || !v.trim())) return null;
@@ -427,18 +429,20 @@
     const bank = labels.join(' ');
     if (!text || bank.length > 2500) return null;
     const vocabulary = new Set(normalise(bank).toLowerCase().match(/[\p{L}\p{M}\p{N}'-]+/gu));
-    const interrogative = question || text.endsWith('?') ? questionForm(text, vocabulary) : null;
+    const interrogative = settings.grammar !== false && (question || text.endsWith('?'))
+      ? questionForm(text, vocabulary) : null;
     // Prefer the full question when "do" would otherwise be left unused.
-    if (interrogative && matchBank(interrogative, labels, lang)) return interrogative;
+    if (interrogative && matchBank(interrogative, labels, lang, settings)) return interrogative;
     if (exactBank(text, labels, lang)) return null;
-    const alternative = equivalent(text, labels, lang, exactBank);
+    const alternative = equivalent(text, labels, lang, exactBank, settings);
     if (alternative) return alternative.wording;
+    if (settings.grammar === false) return null;
     let budget = 12;
     for (const form of interrogative ? [interrogative, text] : [text]) {
       let suggestion = null;
       for (const edit of grammarEdits(form, vocabulary)) {
         if (--budget < 0) return null;
-        if (!matchBank(edit, labels, lang)) continue;
+        if (!matchBank(edit, labels, lang, settings)) continue;
         if (suggestion && suggestion !== edit) return null;
         suggestion = edit;
       }
@@ -506,7 +510,7 @@
     return !!noun && plurals.has(noun[1].toLowerCase());
   }
 
-  function phraseMatch(input, labels, lang) {
+  function phraseMatch(input, labels, lang, settings = {}) {
     if (!/^en(?:-[a-z\d]{1,8})*$/i.test(lang || '') || typeof input !== 'string' || input.length > 500 ||
         !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
@@ -514,22 +518,25 @@
     // Without a comma, require a clear subject. “Sure enough” and “sure
     // of it” are not replies that can be replaced by “of course”.
     const opening = /^(sure|certainly|of course)(?:([,!] ?| )(.+)|[.!…]*)$/i.exec(text);
-    const body = (opening ? opening[3] || '' : text).replace(/^theres(?= )/i, "there's");
+    const contractions = settings.contractions !== false;
+    const original = opening ? opening[3] || '' : text;
+    const body = contractions ? original.replace(/^theres(?= )/i, "there's") : original;
     if (opening && /^(?:not|never|of|about|enough|thing|to)\b/i.test(body)) return null;
     if (opening?.[2] === ' ' && !pluralStart.test(body) &&
         !/^(?:there|i|you|he|she|it|we|they|this|that)\b/i.test(body)) return null;
 
-    const agreement = needsPluralVerb(body);
+    const agreement = settings.grammar !== false && (contractions || /^there is /i.test(body)) &&
+      needsPluralVerb(body);
     if (!opening && !agreement) return null;
     const rest = agreement ? body.replace(/^there(?:'s| is)/i, 'there are') : body;
     const prefix = opening?.[1].toLowerCase();
-    const indices = matchBank(prefix ? prefix + ' ' + rest : rest, labels, lang);
+    const indices = matchBank(prefix ? prefix + ' ' + rest : rest, labels, lang, settings);
     if (indices) return agreement ? { indices, agreement } : null;
-    if (!prefix) return null;
+    if (!prefix || settings.synonyms === false) return null;
     let result = null;
     for (const reply of replies) {
       if (reply === prefix) continue;
-      const alternative = matchBank(reply + ' ' + rest, labels, lang);
+      const alternative = matchBank(reply + ' ' + rest, labels, lang, settings);
       if (!alternative) continue;
       if (result) return null;
       result = { indices: alternative, agreement };

@@ -32,6 +32,8 @@
   }));
   const defaults = {
     enabled: true, native: true, accents: true, learning: false, strict: false, edits: [],
+    translations: true, guided: true, choices: true, hints: true,
+    contractions: true, typos: true, grammar: true, synonyms: true,
     personalised: false, hintModel: [], hintGeneration: '', hintEpoch: ''
   };
   const store = globalThis.chrome?.storage;
@@ -296,6 +298,11 @@
     });
   }
 
+  function supported(bank, guided) {
+    if (!bank) return settings.choices;
+    return guided ? settings.guided : settings.translations;
+  }
+
   function controls(root) {
     const kind = root.getAttribute('data-test') || '';
     if (/challenge-(?:match|listenMatch|listenTapMatch|pair|speak|tapCompleteTable|completeTable|multiSelect|selectMultiple)/i.test(kind) ||
@@ -309,6 +316,7 @@
     if (bank && (selectedTiles(root).length ||
         all(root, TILE).some(el => !bank.contains(el) && visible(el)))) return null;
     const guided = introduction(root, bank);
+    if (!supported(bank, guided)) return null;
     if (guided) {
       if (!bank) return null;
       const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
@@ -571,7 +579,7 @@
   // bank, including duplicates, without clicking anything on a mode change.
   function selectionDescriptor(source, next) {
     const { root, prompt, key, labels, guided, action } = source;
-    if (!labels || disabled(next) || clean(next.textContent) !== action ||
+    if (!supported(true, guided) || !labels || disabled(next) || clean(next.textContent) !== action ||
         !visible(root) || promptKey(root) !== prompt || keepChoices(root) ||
         all(document, ROOT).filter(visible).length !== 1 || all(root, NATIVE).some(visible) ||
         all(document, '[role="dialog"][aria-modal="true"]').some(visible)) return null;
@@ -905,7 +913,8 @@
   }
 
   function isCurrent(s) {
-    return current === s && settings.enabled && s.host.isConnected && s.root.isConnected &&
+    return current === s && settings.enabled && supported(s.bank, s.guided) &&
+      s.host.isConnected && s.root.isConnected &&
       visible(s.root) && all(document, ROOT).filter(visible).length === 1 &&
       promptKey(s.root) === s.prompt && !keepChoices(s.root) && !feedback() &&
       !all(document, '[role="dialog"][aria-modal="true"]').some(visible);
@@ -969,7 +978,7 @@
   // A prompt without a reliable source must not train a shared bucket
   // for every course ending in the same language.
   function hintContext(s) {
-    if (settings.personalised !== true || !s.bank || !store?.local ||
+    if (!settings.hints || settings.personalised !== true || !s.bank || !store?.local ||
         !s.root.matches('[data-test~="challenge-translate"]')) return null;
     const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
     if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
@@ -991,7 +1000,7 @@
   // invalidates the result. Check never waits for a prediction.
   function prepareHint(s) {
     s.preview = null;
-    if (!s.bank || s.carried || settings.personalised !== true ||
+    if (!settings.hints || !s.bank || s.carried || settings.personalised !== true ||
         typeof requestIdleCallback !== 'function' || s.hintTask != null) return;
     s.hintTask = requestIdleCallback(deadline => {
       s.hintTask = null;
@@ -1011,7 +1020,7 @@
   function reviewPattern(root) {
     const p = pattern;
     if (!p) return;
-    if (!settings.enabled || settings.personalised !== true || p.generation !== settings.hintGeneration ||
+    if (!settings.enabled || !settings.hints || settings.personalised !== true || p.generation !== settings.hintGeneration ||
         root !== p.root || promptKey(root) !== p.prompt ||
         all(document, '[data-test~="blame-incorrect"]').some(visible)) {
       pattern = null;
@@ -1027,7 +1036,9 @@
     }
   }
 
-  function unavailable(s, draft, lang, hint) {
+  function unavailable(s, draft, lang, hint, sense) {
+    if (!settings.hints) return 'Check your wording.';
+    if (sense) return 'Try a related word for “' + sense.from + '”.';
     const word = RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank) || hint;
     if (!word || word.length > 22) return 'Check your wording.';
     if (/^\p{N}{1,6}$/u.test(word) ||
@@ -1128,7 +1139,7 @@
       if (indices.includes(-1)) return;
     } else if (s.bank) {
       const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
-      indices = matchBank(draft, s.labels, matchLang);
+      indices = matchBank(draft, s.labels, matchLang, settings);
       let spaced;
       if (!indices) {
         // CSS can space adjacent spans without a space in the DOM. Try
@@ -1136,34 +1147,37 @@
         const parts = fresh.items.map((el, i) => label(el, i, true, true));
         if (parts.some((text, i) => text !== s.labels[i])) {
           spaced = parts;
-          indices = matchBank(draft, spaced, matchLang);
+          indices = matchBank(draft, spaced, matchLang, settings);
           if (indices) matchedLabels = spaced;
         }
       }
       // Try both readings of a split tile before substituting an acknowledgement.
-      phrase = matchLang && RecallMatch.phraseMatch(draft, spaced || s.labels, matchLang);
+      phrase = matchLang && RecallMatch.phraseMatch(draft, spaced || s.labels, matchLang, settings);
       if (phrase && (!indices || phrase.agreement)) {
         indices = phrase.indices;
         matchedLabels = spaced || s.labels;
       }
       if (matchLang === 'en' && (!indices || (question && /^\s*(?:i|you|we|they)\s/i.test(draft)))) {
-        const grammar = RecallMatch.suggestBank(draft, s.labels, matchLang, question);
+        const grammar = RecallMatch.suggestBank(draft, s.labels, matchLang, question, settings);
         const learned = !indices && settings.learning && s.lang === matchLang &&
           RecallLearn.suggest(draft, s.labels, matchLang, settings.edits);
         const wording = grammar || learned;
         if (wording && !(grammar && learned && clean(grammar).toLowerCase() !== clean(learned).toLowerCase())) {
-          indices = matchBank(wording, s.labels, matchLang);
+          indices = matchBank(wording, s.labels, matchLang, settings);
         }
       }
     } else {
       const matchChoice = matchLang ? RecallMatch.matchChoice : RecallMatch.literalChoice;
-      indices = matchChoice(draft, s.labels, matchLang);
+      indices = matchChoice(draft, s.labels, matchLang, settings);
     }
-    const number = !indices && matchLang && RecallMatch.numberMatch(draft, s.labels, matchLang, !!s.bank);
+    const number = !indices && settings.grammar &&
+      matchLang && RecallMatch.numberMatch(draft, s.labels, matchLang, !!s.bank);
     if (number) indices = number.indices;
-    const typo = !indices && matchLang && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
+    const typo = !indices && settings.typos &&
+      matchLang && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
-    const sense = !indices && vocabularyFit(s, draft, matchLang);
+    const sense = !indices && settings.synonyms &&
+      vocabularyFit(s, draft, matchLang);
     if (sense?.indices) indices = sense.indices;
     const context = trusted && hintContext(s);
     const generation = settings.hintGeneration;
@@ -1198,8 +1212,7 @@
     if (!indices) {
       if (s.bank) rememberAttempt(s, draft);
       s.input.setAttribute('aria-invalid', 'true');
-      s.message.textContent = sense ? 'Try a related word for “' + sense.from + '”.' :
-        unavailable(s, draft, matchLang, hint);
+      s.message.textContent = unavailable(s, draft, matchLang, hint, sense);
       s.input.focus({ preventScroll: true });
       return;
     }
@@ -1640,13 +1653,28 @@
         settings[key] = changes[key].newValue ?? defaults[key];
       }
       if (current) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
-      if (changes.personalised || changes.hintGeneration || changes.enabled) {
+      if (changes.hints || changes.personalised || changes.hintGeneration || changes.enabled) {
         consent++;
         pattern = null;
-        if (current) current.preview = null;
+        if (current) {
+          current.preview = null;
+          if (current.hintTask != null) cancelIdleCallback(current.hintTask);
+          current.hintTask = null;
+          if (!settings.hints && current.input.hasAttribute('aria-invalid')) {
+            current.message.textContent = 'Check your wording.';
+          }
+        }
         if (current?.reviewed) {
           current.reviewed = null;
           current.message.textContent = '';
+        }
+      }
+      if (changes.translations || changes.guided || changes.choices) {
+        if (skipped && !supported(skipped.labels, skipped.guided)) clearSkipped();
+        if (!settings.translations) nativeAttempt = null;
+        if (current && !current.busy && !supported(current.bank, current.guided)) {
+          enterHeld = false;
+          unmount();
         }
       }
       if (changes.enabled || changes.native) {

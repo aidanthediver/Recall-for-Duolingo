@@ -123,17 +123,17 @@ test('incorrect or conflicting feedback cannot teach a pattern, even if the grad
 });
 
 test('changing the exercise or opting out discards an ungraded hint attempt', async () => {
-  for (const change of ['missing root', 'replacement root', 'new prompt', 'enabled', 'personalised', 'reset']) {
+  for (const change of ['hints', 'missing root', 'replacement root', 'new prompt', 'enabled', 'personalised', 'reset']) {
     const f = await feedbackFixture();
     let active = f.root;
     if (change === 'missing root') active = null;
     if (change === 'replacement root') active = { ...f.root };
     if (change === 'new prompt') f.prompt.textContent = 'Un tè';
-    if (change === 'enabled' || change === 'personalised') f.settings[change] = false;
+    if (change === 'enabled' || change === 'personalised' || change === 'hints') f.settings[change] = false;
     if (change === 'reset') f.settings.hintGeneration = 'new';
     f.reviewPattern(active);
     f.prompt.textContent = 'Un caffè';
-    f.settings.enabled = f.settings.personalised = true;
+    f.settings.hints = f.settings.enabled = f.settings.personalised = true;
     f.settings.hintGeneration = 'original';
     f.correct.push(f.marker);
     f.reviewPattern(f.root);
@@ -142,12 +142,14 @@ test('changing the exercise or opting out discards an ungraded hint attempt', as
 });
 
 test('pausing personalised hints between grades invalidates an attempt even after resuming', async () => {
-  const f = await feedbackFixture();
-  f.changed({ personalised: { newValue: false } }, 'local');
-  f.changed({ personalised: { newValue: true } }, 'local');
-  f.correct.push(f.marker);
-  f.reviewPattern(f.root);
-  assert.equal(f.saves.length, 0);
+  for (const field of ['hints', 'personalised']) {
+    const f = await feedbackFixture();
+    f.changed({ [field]: { newValue: false } }, 'local');
+    f.changed({ [field]: { newValue: true } }, 'local');
+    f.correct.push(f.marker);
+    f.reviewPattern(f.root);
+    assert.equal(f.saves.length, 0);
+  }
 });
 
 test('only the latest draft is reviewed in spare time, never on a busy submit', () => {
@@ -164,6 +166,10 @@ test('only the latest draft is reviewed in spare time, never on a busy submit', 
       reviewDraft(model, context, draft) { checked.push(draft); return { word: 'Their' }; }
     }
   });
+  settings.hints = false;
+  run(current);
+  assert.equal(tasks.length, 0);
+  settings.hints = true;
   run(current);
   current.input.value = 'Their book';
   run(current);

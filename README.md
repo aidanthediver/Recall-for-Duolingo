@@ -33,6 +33,14 @@ When a draft does not fit, Recall can point to one word you typed, for example, 
 
 Strict checks cover [selected nouns](extension/vocabulary.js) across 32 languages. Sentence checks are more limited. If Recall cannot establish a mistake, you can edit your answer.
 
+## Choose how to practise
+
+Open Recall from your browser’s extensions menu. These settings start on and can be changed independently.
+
+- **Exercise types** lets you choose familiar word banks, phrases with new words, and supported multiple-choice questions. Switch a type off to use Duolingo’s controls for it.
+- **Answer matching** lets you choose whether Recall accepts contractions and missing apostrophes, minor typos and missing spaces, grammar and number adjustments, and equivalent wording.
+- **Word hints** points out possible mistakes only after Check. Turn it off for a general retry message. This also pauses personalised predictions and learning without deleting your history. Strict practice and saved corrections have separate switches.
+
 ## Personalised hints
 
 Turn on **Personalised hints** to let Recall learn from word-bank translations you submit through Recall. This setting is off by default. The model learns only after Duolingo marks the answer correct. It compares word order, short phrases, and recurring word beginnings and endings. It can flag a possible mix-up in a new sentence even when the word you typed is one of the choices.

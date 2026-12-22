@@ -77,12 +77,81 @@ def lessons(request):
         time.sleep(0.25)
 
 
+def check_exercise_settings(evaluate, wait):
+    # Run the installed scripts against a synthetic exercise in this temporary
+    # extension page. The popup and exercise share Chrome's real local storage.
+    evaluate("""(async () => {
+        const scripts = chrome.runtime.getManifest().content_scripts[0];
+        for (const file of [...scripts.css, ...scripts.js]) {
+            await new Promise((resolve, reject) => {
+                const css = file.endsWith('.css');
+                const el = document.createElement(css ? 'link' : 'script');
+                el.onload = resolve;
+                el.onerror = () => reject(new Error('Could not load ' + file));
+                if (css) el.rel = 'stylesheet';
+                el[css ? 'href' : 'src'] = chrome.runtime.getURL(file);
+                document.head.append(el);
+            });
+        }
+        const make = (tag, test, text = '') => {
+            const el = document.createElement(tag);
+            el.dataset.test = test;
+            el.textContent = text;
+            return el;
+        };
+        const root = make('section', 'challenge challenge-translate');
+        const bank = make('div', 'word-bank');
+        bank.lang = 'it';
+        for (const label of ['il', 'mercato', 'è', 'qui']) {
+            bank.append(make('button', 'challenge-tap-token', label));
+        }
+        root.append(make('h1', 'challenge-header', 'Write this in Italian'),
+            make('p', 'hint-sentence', 'The market is here.'), make('div', 'selected-tokens'), bank);
+        const next = make('button', 'player-next', 'Check');
+        next.disabled = true;
+        document.body.prepend(root, next);
+        window.fixture = {
+            bank,
+            get host() { return root.querySelector('[data-recall="bank"]'); },
+            get ui() { return chrome.dom.openOrClosedShadowRoot(this.host); },
+            get message() { return this.ui.querySelector('#message').textContent; },
+            edit(value) {
+                const field = this.ui.querySelector('textarea');
+                field.value = value;
+                field.dispatchEvent(new Event('input', {bubbles: true}));
+            }
+        };
+    })()""")
+    for enabled in (True, False):
+        evaluate("document.querySelector('#translations').click()")
+        wait("!!fixture.host && !document.querySelector('#translations').disabled")
+        evaluate("fixture.edit('il merqato è qui')")
+        if evaluate("fixture.message"):
+            raise SystemExit('A word hint appeared before Check')
+        evaluate("fixture.ui.querySelector('#check').click()")
+        wait("!!fixture.message")
+        expected = 'Check “merqato”.' if enabled else 'Check your wording.'
+        if evaluate("fixture.message") != expected:
+            raise SystemExit('Word hints did not respect the popup setting')
+        evaluate("fixture.edit('il mercato è qui')")
+        if evaluate("fixture.message || fixture.ui.querySelector('textarea').hasAttribute('aria-invalid')"):
+            raise SystemExit('Editing did not clear the feedback')
+        evaluate("document.querySelector('#translations').click()")
+        wait("""!fixture.host && fixture.bank.checkVisibility({visibilityProperty: true}) &&
+            !document.querySelector('#translations').disabled""")
+        evaluate("document.querySelector('#hints').click()")
+        wait("!document.querySelector('#hints').disabled")
+    print('Exercise type and word hints respected live popup changes')
+
+
 def check_popup(request, folder, profile):
     version = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))['version']
     print('Browser:', request('Browser.getVersion')['product'])
     extension = request('Extensions.loadUnpacked', path=str(folder))['id']
     url = f'chrome-extension://{extension}/popup.html'
-    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False, personalised=False)
+    options = ['translations', 'guided', 'choices', 'contractions', 'typos', 'grammar', 'synonyms']
+    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False, hints=True,
+                    personalised=False, **dict.fromkeys(options, True))
 
     def evaluate(expression):
         response = request('Runtime.evaluate', session, expression=expression,
@@ -115,6 +184,8 @@ def check_popup(request, folder, profile):
         raise SystemExit('Unexpected saved correction in a fresh profile')
     if not evaluate("document.querySelector('#clear-hints').hidden"):
         raise SystemExit('Unexpected hint history in a fresh profile')
+    if evaluate("!!document.querySelector('details[open], dialog[open]') || !!document.querySelector('#status').textContent"):
+        raise SystemExit('Unexpected prompt or expanded settings in a fresh profile')
     print(f'Profile {profile}: installed Recall {version}, checked popup, icon and defaults')
     if profile == 2:
         return extension
@@ -123,6 +194,11 @@ def check_popup(request, folder, profile):
     wait("!document.querySelector('#accents').disabled")
     if evaluate("chrome.storage.local.get('accents')") != {'accents': False}:
         raise SystemExit('Setting did not persist')
+    evaluate("""document.querySelectorAll('details.options').forEach(group => {
+        group.querySelector('summary').click();
+        group.querySelectorAll('input').forEach(input => input.click());
+    })""")
+    wait("document.querySelectorAll('details.options[open] input:enabled:not(:checked)').length === 7")
     # Leave one sample correction in this profile without using a real lesson.
     evaluate("""chrome.storage.local.set({
         edits: [{from: 'in', to: 'at', before: '', after: 'the school'}]
@@ -131,10 +207,15 @@ def check_popup(request, folder, profile):
     wait("""!!document.querySelector('#accents:enabled:not(:checked)') &&
         !!document.querySelector('#saved:not([hidden])') &&
         document.querySelector('#edits span')?.textContent === 'in the school → at the school'""")
+    if evaluate(f"chrome.storage.local.get({json.dumps(options)})") != dict.fromkeys(options, False):
+        raise SystemExit('Exercise or matching preferences did not persist')
+    if not evaluate("document.querySelectorAll('details.options:not([open]) input:enabled:not(:checked)').length === 7"):
+        raise SystemExit('Collapsed settings did not restore the saved preferences')
     print('A second popup read the changed setting and one sample correction')
 
     # Use synthetic counts to check the real popup without a lesson or network.
     toggle = "document.querySelector('#personalised')"
+    hints = "document.querySelector('#hints')"
     clear = "document.querySelector('#clear-hints')"
     sample = """chrome.storage.local.get({hintGeneration: ''}).then(({hintGeneration}) =>
         chrome.storage.local.set({hintEpoch: hintGeneration, hintModel: [['ab39c517e2a1cd45', 3]]}))"""
@@ -146,21 +227,31 @@ def check_popup(request, folder, profile):
     wait(f'!{toggle}.disabled && !{toggle}.checked')
     session = open_page(request, url)
     wait(f"!!document.querySelector('#personalised:enabled:not(:checked)') && !{clear}.hidden")
+    evaluate(f'{toggle}.click()')
+    wait(f'!{toggle}.disabled && {toggle}.checked')
+    evaluate(f'{hints}.click()')
+    wait(f'!{hints}.disabled && !{hints}.checked && {toggle}.disabled && {toggle}.checked')
+    session = open_page(request, url)
+    wait(f"!!document.querySelector('#hints:enabled:not(:checked)') && {toggle}.disabled && {toggle}.checked")
+    if not evaluate(f"!{clear}.hidden && !{clear}.disabled && !document.querySelector('#paused').hidden"):
+        raise SystemExit('Paused hints should still allow clearing history')
     evaluate(f'{clear}.click()')
     wait(f'{clear}.hidden && !{clear}.disabled')
     stored = evaluate('chrome.storage.local.get(null)')
-    if (stored.get('hintModel') != [] or not stored.get('hintGeneration') or stored.get('personalised') is not False
+    if (stored.get('hintModel') != [] or not stored.get('hintGeneration') or stored.get('personalised') is not True
+            or stored.get('hints') is not False
             or len(stored.get('edits', [])) != 1):
         raise SystemExit('Clearing hint history changed unrelated data or left stale hints')
     # Keep history and the enabled preference in profile one during the isolation check.
-    evaluate(f'{toggle}.click()')
-    wait(f'!{toggle}.disabled && {toggle}.checked')
+    evaluate(f'{hints}.click()')
+    wait(f'!{hints}.disabled && {hints}.checked && !{toggle}.disabled && {toggle}.checked')
     evaluate(sample)
     wait(f'!{clear}.hidden')
     seeded = evaluate('chrome.storage.local.get(null)')
     if not seeded.get('personalised') or seeded.get('hintEpoch') != stored['hintGeneration']:
         raise SystemExit('Expected active sample history in the first profile')
     print('Personalised hints enabled, paused, cleared, and re-enabled')
+    check_exercise_settings(evaluate, wait)
     return extension
 
 
