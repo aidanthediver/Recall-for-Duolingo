@@ -556,6 +556,21 @@
     edit('il mercato è qui');
     assert(!message.textContent, 'The hint remained after editing');
   });
+  await check('A headwear synonym fits the context but a related word prompts a retry', async () => {
+    const state = await guidedBank({
+      type: 'translate', prompt: 'Il cappello è rosso.',
+      items: ['Good', 'The', 'hat', 'is', 'red', 'need'], correct: 'The hat is red'
+    }, 'en');
+    enter('the beanie is red', true);
+    await frame();
+    assert(!state.picks.length && !state.submissions.length &&
+      ui().querySelector('#message').textContent === 'Try a related word for “beanie”.',
+      'A related term was submitted or the hint exposed a choice');
+    enter('the cap is red', true);
+    await submitted(state, 'The hat is red');
+    assert(ui()?.querySelector('textarea')?.value === 'the cap is red' && state.submissions.length === 1,
+      'The equivalent wording was lost or submitted twice');
+  });
   await check('An omitted apostrophe selects the single contracted market tile', async () => {
     const sample = {
       type: 'translate', prompt: 'C’è un mercato, vero?',
