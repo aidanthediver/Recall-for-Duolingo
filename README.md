@@ -35,9 +35,19 @@ Strict checks cover [selected nouns](extension/vocabulary.js) across 32 language
 
 ## Personalised hints
 
-Turn on **Personalised hints** to let Recall learn from word-bank translations you submit through Recall. This setting is off by default. The model learns only after Duolingo marks the answer correct. It counts adjacent words in accepted translations and how often they occur with words in the current prompt. It can use those patterns in a new sentence, even if the word you typed is one of the choices.
+Turn on **Personalised hints** to let Recall learn from word-bank translations you submit through Recall. This setting is off by default. The model learns only after Duolingo marks the answer correct. It compares word order, short phrases, and recurring word beginnings and endings. It can flag a possible mix-up in a new sentence even when the word you typed is one of the choices.
+
+Each translation direction has separate counts. Chinese to English examples cannot influence English to Chinese or Japanese to English hints. Recall needs a labelled prompt and a clear answer language. It skips personalisation when those are missing or contradictory.
+
+Recall prepares hints in spare browser time. Check uses a hint only if it is ready for the current draft. There is no time limit for answering.
 
 A hint asks you to review your own word. Edit it, or press **Check** again to submit an unchanged answer that fits the choices. The model cannot replace a word, skip a question, or grade an answer. It needs repeated and contrasting examples. Hints can be mistaken or miss errors. Duolingo still decides whether your answer is correct.
+
+### Language coverage
+
+The [model](extension/hints.js) compares 47 language and script profiles in 2,162 directions. Tests check that observations stay separate in every direction. They do not establish accuracy for every course. Known word-order differences affect how much evidence a hint needs. Unknown patterns stay neutral.
+
+The profiles adapt Matthew S. Dryer’s [clause order](https://wals.info/chapter/81), [adposition order](https://wals.info/chapter/85), and [adjective order](https://wals.info/chapter/87) data from *WALS Online*, edited by Dryer and Haspelmath, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recall groups these descriptions into broad tendencies.
 
 ## Privacy
 

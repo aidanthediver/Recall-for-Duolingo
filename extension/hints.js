@@ -6,6 +6,86 @@
   const matcher = globalThis.RecallMatch || (typeof module !== 'undefined' && require('./matcher.js'));
   const limit = 4096;
 
+  // Dominant clause, adjective and adposition order, then WALS language
+  // code. Adapted from Matthew S. Dryer, WALS Online, eds. Dryer and
+  // Haspelmath, features 81A, 87A and 85A. https://wals.info/
+  // CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+  // These tendencies can guide which contexts to compare, never grading.
+  const profiles = {
+    'zh-Hant': ['SVO', 'AN', 'variable', 'mnd'],
+    ar: ['VSO', 'NA', 'pre', 'ams'],
+    bn: ['SOV', 'unknown', 'unknown', 'ben'],
+    ca: ['SVO', 'NA', 'pre', 'ctl'],
+    cs: ['SVO', 'AN', 'pre', 'cze'],
+    cy: ['VSO', 'NA', 'pre', 'wel'],
+    da: ['SVO', 'AN', 'pre', 'dsh'],
+    de: ['variable', 'AN', 'pre', 'ger'],
+    el: ['variable', 'AN', 'pre', 'grk'],
+    en: ['SVO', 'AN', 'pre', 'eng'],
+    eo: ['unknown', 'unknown', 'unknown', null],
+    es: ['SVO', 'NA', 'pre', 'spa'],
+    et: ['SVO', 'AN', 'post', 'est'],
+    fi: ['SVO', 'AN', 'post', 'fin'],
+    fr: ['SVO', 'NA', 'pre', 'fre'],
+    ga: ['VSO', 'NA', 'pre', 'iri'],
+    gd: ['VSO', 'NA', 'pre', 'gae'],
+    haw: ['VSO', 'NA', 'pre', 'haw'],
+    he: ['SVO', 'NA', 'pre', 'heb'],
+    hi: ['SOV', 'AN', 'post', 'hin'],
+    hr: ['unknown', 'unknown', 'unknown', null],
+    hu: ['variable', 'AN', 'post', 'hun'],
+    id: ['SVO', 'NA', 'pre', 'ind'],
+    is: ['SVO', 'AN', 'pre', 'ice'],
+    it: ['SVO', 'NA', 'pre', 'ita'],
+    ja: ['SOV', 'AN', 'post', 'jpn'],
+    ko: ['SOV', 'AN', 'post', 'kor'],
+    lt: ['SVO', 'AN', 'pre', 'lit'],
+    lv: ['SVO', 'AN', 'pre', 'lat'],
+    mi: ['VSO', 'NA', 'pre', 'mao'],
+    ms: ['unknown', 'unknown', 'unknown', 'mly'],
+    nb: ['SVO', 'AN', 'pre', 'nor'],
+    nl: ['variable', 'AN', 'pre', 'dut'],
+    nn: ['unknown', 'unknown', 'unknown', null],
+    no: ['SVO', 'AN', 'pre', 'nor'],
+    pl: ['SVO', 'AN', 'pre', 'pol'],
+    pt: ['SVO', 'NA', 'pre', 'por'],
+    ro: ['SVO', 'NA', 'pre', 'rom'],
+    ru: ['SVO', 'AN', 'pre', 'rus'],
+    sk: ['unknown', 'unknown', 'unknown', null],
+    sl: ['SVO', 'AN', 'pre', 'slo'],
+    sv: ['SVO', 'AN', 'pre', 'swe'],
+    th: ['SVO', 'NA', 'pre', 'tha'],
+    tr: ['SOV', 'AN', 'post', 'tur'],
+    uk: ['SVO', 'AN', 'pre', 'ukr'],
+    vi: ['SVO', 'NA', 'pre', 'vie'],
+    zh: ['SVO', 'AN', 'variable', 'mnd']
+  };
+
+  function locale(tag) {
+    if (!matcher.languageKey(tag)) return '';
+    return new Intl.Locale(tag).baseName;
+  }
+
+  function profile(tag) {
+    const key = matcher.languageKey(tag);
+    const [clause, adjective, adposition] = profiles[tag] || profiles[key] || [];
+    return { tag, clause, adjective, adposition };
+  }
+
+  // Construct ordered pairs on demand. Different writing systems and
+  // regional varieties can share descriptive data but never observations.
+  function direction(from, to) {
+    const a = locale(from), b = locale(to);
+    if (!a || !b || a === b) return null;
+    const source = profile(a), target = profile(b);
+    const known = value => value && value !== 'variable' && value !== 'unknown';
+    const changes = ['clause', 'adjective', 'adposition'].filter(name =>
+      known(source[name]) && known(target[name]) && source[name] !== target[name]);
+    return { source, target, changes, key: a + '/' + b };
+  }
+
+  const languages = Object.freeze(Object.keys(profiles));
+
   // Feature hashing keeps the table bounded and avoids storing text. It
   // is not encryption. Keep the counts private to the local profile.
   function feature(text) {
@@ -27,17 +107,44 @@
 
   function sample(context, answer) {
     const { prompt, source, target } = context || {};
-    if (typeof prompt !== 'string' || typeof answer !== 'string' ||
-        prompt.length > 300 || answer.length > 300 || !matcher.languageKey(target) ||
-        (source && (!matcher.languageKey(source) || source === target))) return null;
+    const pair = direction(source, target);
+    if (!pair || typeof prompt !== 'string' || typeof answer !== 'string' ||
+        prompt.length > 300 || answer.length > 300) return null;
     const read = matcher.wordReader(target);
     const cues = matcher.wordReader(source)(prompt).map(w => w.key);
     const words = read(answer);
     if (!cues.length || cues.length > 20 || words.length < 2 || words.length > 20) return null;
-    const prefix = [source || '?', target].join('/') + '/';
-    const id = (...parts) => feature(prefix + parts.join(' '));
-    return { read, cues: [...new Set(cues)], words, id };
+    const prefix = pair.key + '/';
+    const id = (...parts) => feature(prefix + parts.join('\u001f'));
+    // Preserve source order. A set of isolated words loses who did what
+    // to whom. Include both edges and adjacent phrases, even when source
+    // and target have the same dominant order.
+    const features = new Set(cues);
+    features.add('^ ' + cues[0]);
+    features.add(cues.at(-1) + ' $');
+    for (let i = 1; i < cues.length; i++) features.add(cues[i - 1] + ' ' + cues[i]);
+    if (/[?？؟]/u.test(prompt)) features.add('?');
+    return { read, cues: [...features], words, id, pair };
   }
+
+  // Compare recurring word edges without assuming that each edge is
+  // a morpheme. A shared ending on just one stem is not productive.
+  function edges(word) {
+    if (!/^\p{L}+$/u.test(word)) return [];
+    const letters = Array.from(word);
+    const result = [];
+    for (const size of [1, 2, 3]) {
+      if (letters.length <= size) continue;
+      result.push(['-' + letters.slice(-size).join(''), letters.slice(0, -size).join('')]);
+      result.push([letters.slice(0, size).join('') + '-', letters.slice(size).join('')]);
+    }
+    return result;
+  }
+
+  // Keep two short, direction-specific hashes in a single key so we
+  // can count stems observed with both endings without storing words.
+  const edgeKey = (id, edge) => id('edge', edge).slice(0, 8);
+  const stemKey = (id, stem) => id('stem', stem).slice(0, 8);
 
   function train(model, context, answer) {
     const data = sample(context, answer);
@@ -55,6 +162,11 @@
       features.add(id('pair', words[i - 1]?.key || '^', key));
       features.add(id('pair', key, words[i + 1]?.key || '$'));
       for (const cue of cues) features.add(id('link', cue, key));
+      for (const [edge, stem] of edges(key)) {
+        features.add(edgeKey(id, edge) + stemKey(id, stem));
+        features.add(id('target', edge));
+        for (const cue of cues.slice(0, 16)) features.add(id('link', cue, edge));
+      }
     });
     for (const key of features) {
       const count = counts.get(key) || 0;
@@ -64,49 +176,116 @@
     return [...counts].slice(-limit);
   }
 
-  function predict(model, context, draft, labels) {
-    if (!model?.length || !Array.isArray(labels) || !labels.length || labels.length > 100 ||
+  function predict(...args) {
+    return reviewDraft(...args)?.word || null;
+  }
+
+  // Storage changes replace the whole array. Reuse its validated index
+  // between keystrokes, without sharing mutable counts with training.
+  const indices = new WeakMap();
+  function reviewDraft(model, context, draft, labels, expired = () => false) {
+    if (expired() || !Array.isArray(model) || !model.length || !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
     const data = sample(context, draft);
     if (!data) return null;
-    const { read, cues, words, id } = data;
-    const counts = table(model);
+    const { read, cues, words, id, pair } = data;
+    if (expired()) return null;
+    if (!indices.has(model)) indices.set(model, table(model));
+    const counts = indices.get(model);
     const count = (...parts) => counts.get(id(...parts)) || 0;
     const total = count('total');
-    if (total < 3) return null;
+    if (total < 3 || count('example', ...cues, '/', ...words.map(w => w.key))) return null;
+
+    function sharedStems(edge, other) {
+      const first = edgeKey(id, edge), second = edgeKey(id, other);
+      let matches = 0;
+      for (const key of counts.keys()) {
+        if (key.startsWith(first) && counts.has(second + key.slice(8)) && ++matches >= 3) return true;
+      }
+      return false;
+    }
 
     // Learn a source cue only if the target word occurs more frequently
     // with it than without it. Very common words alone are weak evidence.
+    const links = new Map();
     function association(word) {
+      if (links.has(word)) return links.get(word);
       const hits = count('target', word);
+      if (hits < 2 || hits >= total) {
+        links.set(word, 0);
+        return 0;
+      }
       let support = 0;
       for (const cue of cues) {
         const seen = count('source', cue);
         const joint = count('link', cue, word);
-        if (joint < 2 || joint > seen || joint > hits || seen >= total || hits >= total) continue;
+        if (joint < 2 || joint > seen || joint > hits || seen >= total) continue;
         const lift = joint / seen - (hits - joint) / (total - seen);
         if (lift >= 0.5) support = Math.max(support, joint);
       }
+      links.set(word, support);
       return support;
     }
 
-    // Estimate a missing word from both neighbours and the prompt. The
-    // same evidence must favour it over the draft and every alternative.
-    const unused = labels.map(read).filter(parts => parts.length === 1).map(parts => parts[0].key);
+    // The draft may already use every tile. Look for a transposed pair
+    // only when accepted answers in this direction consistently favour
+    // its reverse. Require extra support for variable or unfamiliar orders.
+    const options = [];
+    for (const label of labels) {
+      if (expired()) return null;
+      options.push(read(label));
+    }
+    const unused = options.filter(parts => parts.length === 1).map(parts => parts[0].key);
     for (const { key } of words) {
       const index = unused.indexOf(key);
       if (index >= 0) unused.splice(index, 1);
     }
-    const candidates = [...new Set(unused)].map(key => ({ key, link: association(key) }))
-      .filter(item => item.link);
-    if (!candidates.length) return null;
     let review = null;
+    if (matcher.literalBank(draft, labels, context.target)) {
+      const threshold = pair.changes.length || cues.includes('?') ? 3 : 4;
+      for (let i = 0; i + 1 < words.length; i++) {
+        const a = words[i].key, b = words[i + 1].key;
+        if (a === b || count('pair', a, b) || count('pair', b, a) < threshold ||
+            !(association(a) || association(b))) continue;
+        const left = words[i - 1]?.key || '^', right = words[i + 2]?.key || '$';
+        if (count('pair', left, b) < threshold && count('pair', a, right) < threshold) continue;
+        if (review) return null;
+        review = { word: words[i].raw, order: true };
+      }
+    }
+
+    const choices = [...new Set(unused)];
+    const endings = new Map();
     for (const [i, { key, raw }] of words.entries()) {
+      if (expired()) return null;
+      const currentEdges = edges(key);
       const left = words[i - 1]?.key || '^', right = words[i + 1]?.key || '$';
       const before = word => count('pair', left, word);
       const after = word => count('pair', word, right);
-      for (const candidate of candidates) {
-        if (candidate.key === key) continue;
+      const candidates = new Map(choices.map(word => [word, raw]));
+      // A single bank tile can contain several segments. Compare a
+      // differing first segment only when the entire suffix is present.
+      for (const option of options) {
+        if (option.length < 2 || !option.slice(1).every((w, j) => w.key === words[i + 1 + j]?.key)) continue;
+        const text = words.slice(i, i + option.length).map(w => w.raw).join('');
+        if (draft.includes(text)) candidates.set(option[0].key, text);
+      }
+      for (const [alternative, typed] of candidates) {
+        if (expired()) return null;
+        if (alternative === key) continue;
+        const candidate = { key: alternative, link: association(alternative) };
+        // Transfer a recurring prefix or suffix only between alternatives
+        // sharing a stem, with evidence from several other words.
+        if (!endings.has(alternative)) endings.set(alternative, edges(alternative));
+        const shift = endings.get(alternative).some(([edge, stem]) =>
+          currentEdges.some(([other, base]) => stem === base && other.startsWith('-') === edge.startsWith('-') &&
+            association(edge) >= 3 && !association(other) && sharedStems(edge, other)));
+        if (shift) {
+          if (review) return null;
+          review = { word: typed };
+          continue;
+        }
+        if (!candidate.link) continue;
         const a = before(candidate.key), b = after(candidate.key);
         if (a < 2 || b < 2) continue;
         const prior = association(key);
@@ -125,10 +304,10 @@
           if (score < 12 * original) continue;
         }
         if (review) return null;
-        review = raw;
+        review = { word: typed };
       }
     }
-    return review;
+    return expired() ? null : review;
   }
 
   // A reset invalidates pending observations, including those from another
@@ -152,7 +331,7 @@
     }
   }
 
-  const api = Object.freeze({ train, predict, active, save });
+  const api = Object.freeze({ languages, direction, locale, train, predict, reviewDraft, active, save });
   globalThis.RecallHints = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

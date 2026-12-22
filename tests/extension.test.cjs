@@ -149,3 +149,55 @@ test('pausing personalised hints between grades invalidates an attempt even afte
   f.reviewPattern(f.root);
   assert.equal(f.saves.length, 0);
 });
+
+test('only the latest draft is reviewed in spare time, never on a busy submit', () => {
+  const content = source('content.js');
+  const prepare = content.slice(content.indexOf('  function prepareHint(s)'), content.indexOf('  function reviewPattern('));
+  const current = { bank: {}, input: { value: 'T' }, labels: ['their', 'book'] };
+  const tasks = [], checked = [];
+  const settings = { personalised: true, hints: true };
+  const run = vm.runInNewContext(prepare + '; prepareHint', {
+    settings, current, performance: { now: () => 0 }, hintContext: () => ({}),
+    requestIdleCallback: task => tasks.push(task),
+    RecallHints: {
+      active: () => [[1, 1]],
+      reviewDraft(model, context, draft) { checked.push(draft); return { word: 'Their' }; }
+    }
+  });
+  run(current);
+  current.input.value = 'Their book';
+  run(current);
+  assert.equal(tasks.length, 1);
+  assert.deepEqual(checked, []);
+  tasks.shift()({ timeRemaining: () => 10 });
+  assert.equal(current.preview.draft, 'Their book');
+  current.input.value = 'There';
+  run(current);
+  assert.equal(current.preview, null);
+  tasks.shift()({ timeRemaining: () => 1 });
+  run(current);
+  current.busy = true;
+  tasks.shift()({ timeRemaining: () => 10 });
+  assert.deepEqual(checked, ['Their book']);
+  assert.equal(current.preview, null);
+});
+
+test('Norwegian Bokmål retains its own course when the bank uses a regional tag', () => {
+  const content = source('content.js');
+  const start = content.indexOf('  function hintContext(s)');
+  const tags = content.slice(start, content.indexOf('  function prepareHint(s)', start));
+  const line = { getAttribute: () => 'es', innerText: 'Un café', closest: () => null };
+  const context = vm.runInNewContext(tags + '; hintContext', {
+    RecallHints: require('../extension/hints.js'), RecallMatch: require('../extension/matcher.js'),
+    store: { local: {} }, settings: { personalised: true, hints: true },
+    all: (el, query) => query === '[lang]' ? [] : [line], visible: () => true,
+    matchingLanguage: () => 'nb', questionText: () => line.innerText, clean: text => text
+  });
+  const state = { bank: { getAttribute: () => 'nb-NO' }, root: { matches: () => true }, lang: 'no' };
+  assert.equal(context(state).target, 'nb-NO');
+  state.bank.getAttribute = () => 'fr';
+  assert.equal(context(state), null);
+  line.getAttribute = () => '';
+  state.bank.getAttribute = () => 'nb-NO';
+  assert.equal(context(state), null);
+});

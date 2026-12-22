@@ -424,6 +424,7 @@
     current = null;
     clearTimeout(old.footerTimer);
     clearTimeout(old.gradeTimer);
+    if (old.hintTask != null) cancelIdleCallback(old.hintTask);
     if (old.input) old.input.value = '';
     old.host.remove();
     old.dock?.remove();
@@ -863,6 +864,7 @@
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
       s.reviewed = null;
+      prepareHint(s);
       message.textContent = '';
       send.disabled = s.busy || !s.next.isConnected || !input.value.trim();
       input.removeAttribute('aria-invalid');
@@ -964,24 +966,46 @@
     return true;
   }
 
-  // Read only the current translation. A missing prompt language has
-  // its own bucket. Never mix it with an explicitly labelled course.
+  // A prompt without a reliable source must not train a shared bucket
+  // for every course ending in the same language.
   function hintContext(s) {
     if (settings.personalised !== true || !s.bank || !store?.local ||
         !s.root.matches('[data-test~="challenge-translate"]')) return null;
     const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
     if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
     const tags = el => new Set([el, ...all(el, '[lang]')].map(item => item.getAttribute('lang'))
-      .filter(Boolean).map(RecallMatch.languageKey));
+      .filter(Boolean).map(tag => RecallHints.locale(tag.trim().replaceAll('_', '-'))));
     const source = tags(lines[0]);
     const target = tags(s.bank);
-    target.add(RecallMatch.languageKey(s.lang));
-    const heading = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
-    if (heading) target.add(RecallMatch.languageKey(heading));
-    if (source.size > 1 || source.has('') || target.size !== 1 || target.has('')) return null;
+    const lang = matchingLanguage(s);
+    if (source.size !== 1 || source.has('') || target.size > 1 || target.has('') || !lang) return null;
+    const answer = [...target][0] || lang;
+    const key = RecallMatch.languageKey(lang);
+    if (!key || RecallMatch.languageKey(answer) !== key || RecallMatch.languageKey(s.lang) !== key) return null;
     const prompt = clean(lines[0].innerText || '');
     if (!prompt || prompt.length > 300 || prompt !== questionText(s.root)) return null;
-    return { prompt, source: [...source][0] || '', target: [...target][0] };
+    return { prompt, source: [...source][0], target: answer };
+  }
+
+  // Only prepare a prediction in spare browser time. A new keystroke
+  // invalidates the result. Check never waits for a prediction.
+  function prepareHint(s) {
+    s.preview = null;
+    if (!s.bank || s.carried || settings.personalised !== true ||
+        typeof requestIdleCallback !== 'function' || s.hintTask != null) return;
+    s.hintTask = requestIdleCallback(deadline => {
+      s.hintTask = null;
+      if (s !== current || s.busy || s.submitted || !s.input.value || deadline.timeRemaining() < 5) return;
+      const model = RecallHints.active(settings);
+      if (!model?.length) return;
+      const end = performance.now() + 4;
+      const expired = () => performance.now() >= end || deadline.timeRemaining() < 1;
+      const context = hintContext(s);
+      if (!context || expired()) return;
+      const draft = s.input.value;
+      const hint = RecallHints.reviewDraft(model, context, draft, s.labels, expired);
+      if (hint) s.preview = { draft, context, hint, model };
+    });
   }
 
   function reviewPattern(root) {
@@ -1144,13 +1168,17 @@
     const context = trusted && hintContext(s);
     const generation = settings.hintGeneration;
     const started = consent;
-    const hint = context && !s.carried && s.reviewed !== draft &&
-      RecallHints.predict(RecallHints.active(settings), context, draft, s.labels);
+    const ready = s.preview;
+    const review = context && ready && ready.model === settings.hintModel && ready.draft === draft &&
+      ready.context.source === context.source && ready.context.target === context.target &&
+      ready.context.prompt === context.prompt && s.reviewed !== draft && ready.hint;
+    const hint = review?.word;
     // A strong local pattern can also flag a literal distractor. Let the
     // learner submit unchanged on a second Check. Never choose a substitute.
     if (hint && indices && hint.length <= 16 && !number && !typo && !phrase && !sense) {
       s.reviewed = draft;
-      s.message.textContent = 'Review “' + hint + '” or press Check again.';
+      s.message.textContent = review.order ? 'Review word order or press Check again.' :
+        'Review “' + hint + '” or press Check again.';
       s.input.focus({ preventScroll: true });
       return;
     }
@@ -1615,6 +1643,7 @@
       if (changes.personalised || changes.hintGeneration || changes.enabled) {
         consent++;
         pattern = null;
+        if (current) current.preview = null;
         if (current?.reviewed) {
           current.reviewed = null;
           current.message.textContent = '';

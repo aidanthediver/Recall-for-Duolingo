@@ -116,3 +116,114 @@ test('a clear during a pending write cannot revive old patterns', async () => {
   await save(local, market, 'There is a market', '');
   assert.deepEqual(data.hintModel, []);
 });
+
+test('every named direction learns separately from its reverse and neighbouring courses', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const keys = new Set();
+  // Artificial labels isolate routing from linguistic accuracy.
+  const tiles = ['lum', 'rem', 'pis', 'bos'];
+  for (const source of languages) {
+    for (const target of languages) {
+      if (source === target) continue;
+      const pair = direction(source, target);
+      assert.equal(pair.source.tag, source);
+      assert.equal(pair.target.tag, target);
+      keys.add(pair.key);
+      const context = { source, target, prompt: 'dak gu' };
+      let model = [];
+      for (const [q, a] of [['dak ta', 'lum rem tu'], ['dak ra', 'lum rem ri'], ['san ro', 'bos fal ti']]) {
+        model = train(model, { source, target, prompt: q }, a);
+      }
+      const probe = options => predict(model, { ...context, ...options }, 'bos rem pis', tiles);
+      assert.equal(probe({}), 'bos', pair.key);
+      assert.equal(probe({ source: target, target: source }), null);
+      const other = languages.find(code => code !== source && code !== target);
+      assert.equal(probe({ source: other }), null);
+      assert.equal(probe({ target: other }), null);
+    }
+  }
+  assert.equal(keys.size, languages.length * (languages.length - 1));
+  assert.equal(keys.size, 2162);
+});
+
+test('known structural differences are directional, uncertain descriptions stay neutral', () => {
+  const { direction } = require('../extension/hints.js');
+  assert.deepEqual(direction('ja', 'en').changes, ['clause', 'adposition']);
+  assert.deepEqual(direction('it', 'en').changes, ['adjective']);
+  assert.equal(direction('en', 'ja').target.clause, 'SOV');
+  assert.equal(direction('ja', 'en').target.clause, 'SVO');
+  assert.equal(direction('zh-Hant', 'en').key, 'zh-Hant/en');
+  assert.equal(direction('zh-Hans', 'en').key, 'zh-Hans/en');
+  assert.deepEqual(direction('eo', 'ms').changes, []);
+  assert.equal(direction('', 'en'), null);
+  assert.equal(direction('und', 'it'), null);
+  assert.equal(direction('en', 'en'), null);
+  assert.equal(train(counts, { ...market, source: '' }, 'A translation'), counts);
+});
+
+test('Mandarin questions support English agreement and inversion on a new verb', () => {
+  const zh = prompt => ({ prompt, source: 'zh', target: 'en' });
+  const { reviewDraft } = require('../extension/hints.js');
+  let model = [];
+  for (const [verb, meaning] of [['学习', 'study'], ['工作', 'work'], ['吃饭', 'eat']]) {
+    model = train(model, zh('她在哪里' + verb + '？'), 'Where does she ' + meaning + '?');
+    model = train(model, zh('你在哪里' + verb + '？'), 'Where do you ' + meaning + '?');
+  }
+  const lesson = zh('她在哪里游泳？');
+  const labels = ['does', 'swim', 'do', 'where', 'she'];
+  assert.equal(predict(model, lesson, 'Where do she swim?', labels), 'do');
+  assert.equal(reviewDraft(model, lesson, 'Where she does swim?', labels).order, true);
+  assert.equal(predict(model, lesson, 'Where does she swim?', labels), null);
+  assert.equal(predict(model, { ...lesson, source: 'ja' }, 'Where do she swim?', labels), null);
+});
+
+test('a Japanese verb can occupy one tile but several word segments', () => {
+  const ja = prompt => ({ prompt, source: 'en', target: 'ja' });
+  let model = [];
+  for (const [en, name] of [['Yuki', 'ユキ'], ['Rei', 'レイ'], ['Rina', 'リナ']]) {
+    model = train(model, ja(en + ' buys a book.'), name + 'は本を買います。');
+    model = train(model, ja(en + ' reads a book.'), name + 'は本を読みます。');
+  }
+  const labels = ['は', '本', 'を', '買います', '読みます', 'ミキ'];
+  const draft = 'ミキは本を読みます。';
+  assert.equal(predict(model, ja('Miki buys a book.'), draft, labels), '読みます');
+  assert.equal(predict(model, ja('Miki reads a book.'), draft, labels), null);
+});
+
+test('learned Turkish endings can transfer to an unfamiliar verb', () => {
+  const tr = prompt => ({ prompt, source: 'en', target: 'tr' });
+  let model = [];
+  for (const [en, root] of [['write', 'yazar'], ['call', 'arar'], ['wash', 'yıkar']]) {
+    model = train(model, tr('I ' + en), 'Ben ' + root + 'ım');
+    model = train(model, tr('You ' + en), 'Sen ' + root + 'sın');
+  }
+  const labels = ['Ben', 'kapıyı', 'açarım', 'açarsın'];
+  assert.equal(predict(model, tr('I open the door'), 'Ben kapıyı açarsın', labels), 'açarsın');
+  assert.equal(predict(model, tr('I open the door'), 'Ben kapıyı açarım', labels), null);
+});
+
+test('idle prediction can stop without yielding a partial hint', () => {
+  const { reviewDraft } = require('../extension/hints.js');
+  let visits = 0;
+  assert.equal(reviewDraft(counts, market, draft, labels, () => ++visits >= 5), null);
+  assert.equal(visits, 5);
+});
+
+test('unrelated nouns sharing a few letters do not teach an inflection', () => {
+  const es = prompt => ({ source: 'es', target: 'en', prompt });
+  let model = [];
+  for (const [prompt, answer] of [
+    ['Tengo un coche', 'I have a car'], ['Tengo un temporizador', 'I have a timer'],
+    ['Tengo un ordenador', 'I have a computer'], ['Quiero un sombrero', 'I want a hat'],
+    ['Quiero un abrigo', 'I want a coat'], ['Quiero un bote', 'I want a boat']
+  ]) model = train(model, es(prompt), answer);
+  const check = () => predict(model, es('Tengo un gato'), 'I have a cat', ['I', 'have', 'a', 'car', 'cat']);
+  assert.equal(check(), null);
+  model = train(model, es('Tengo un gato'), 'I have a cat');
+  assert.equal(check(), null);
+});
+
+test('an accepted translation takes precedence over a strong prediction', () => {
+  const model = train(counts, market, draft);
+  assert.equal(predict(model, market, draft, labels), null);
+});
