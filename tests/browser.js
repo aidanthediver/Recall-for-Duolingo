@@ -496,6 +496,25 @@
         'The contraction changed the draft or selected extra words');
     });
   }
+  await check('An omitted apostrophe selects the single contracted market tile', async () => {
+    const sample = {
+      type: 'translate', prompt: 'C’è un mercato, vero?',
+      items: ['right', 'museum', "There's", 'market', 'a'], correct: "There's a market right"
+    };
+    const state = await start(sample, englishBank);
+    for (const invalid of ['theirs a market right', 'theres no market right']) {
+      enter(invalid, true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length &&
+        ui().querySelector('textarea').getAttribute('aria-invalid') === 'true',
+        'A possessive or a negative was changed into an affirmative answer');
+    }
+    const draft = 'theres a market right';
+    enter(draft, true);
+    await submitted(state, sample.correct);
+    assert(state.picks.length === 4 && state.picks[0] === "There's" &&
+      ui().querySelector('textarea').value === draft, 'The contraction changed the draft or selected extra tiles');
+  });
   await check('A contraction matches the complete English choice', async () => {
     const sample = {
       type: 'assist', prompt: 'What does “C’è un mercato” mean?',
