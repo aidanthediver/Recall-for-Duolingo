@@ -179,6 +179,7 @@
     };
     state.replaceFooter = () => {
       const replacement = next.cloneNode(true);
+      replacement.removeAttribute('data-recall-footer');
       replacement.onclick = next.onclick;
       state.next = next = replacement;
       footer = make('footer');
@@ -551,12 +552,18 @@
     const state = await start(bank);
     const input = edit('Un caffè');
     state.next.parentElement.remove();
+    const fresh = make('div', 'word-bank');
+    fresh.append(...state.options.children);
+    state.options.remove();
+    state.root.append(fresh);
+    state.options = fresh;
     await frame();
     assert(visible(input) && input.value === 'Un caffè' && ![...state.options.children].some(visible),
       'The field vanished or the word bank flashed during replacement');
     state.replaceFooter();
     await frame();
-    assert(ui()?.querySelector('textarea').value === 'Un caffè' && ![...state.options.children].some(visible),
+    assert(ui()?.querySelector('textarea') === input && input.value === 'Un caffè' &&
+      ![...state.options.children].some(visible),
       'The replacement footer exposed the bank or lost the draft');
     enter(bank.correct, true);
     await submitted(state, bank.correct);
@@ -685,7 +692,8 @@
     const state = await start(bank, ({ root }) => {
       root.append(make('button', 'player-toggle-keyboard', 'Use keyboard'));
     });
-    assert(!ui().querySelector('#reveal'), 'This familiar bank has a shortcut to its answers');
+    assert(ui().querySelector('#reveal')?.textContent === 'Use word bank' &&
+      ![...state.options.children].some(visible), 'The fallback needs an explicit word bank switch');
     enter(bank.correct, true);
     await submitted(state, bank.correct);
   });
@@ -845,7 +853,7 @@
     assert(ui() && ![...state.options.children].some(visible), 'The familiar bank gave away the answer');
     enter('In a cinema.');
     await frame();
-    assert(!ui().querySelector('#reveal') && ![...state.options.children].some(visible) &&
+    assert(visible(ui().querySelector('#reveal')) && ![...state.options.children].some(visible) &&
       !state.picks.length && !state.submissions.length, 'An unavailable wording gave away the tiles');
     enter('In a library.', true);
     await submitted(state, 'in a library');
@@ -1064,6 +1072,12 @@
     enter('a pear');
     await submitted(state, 'a pear');
   });
+  await check('An unused Of tile does not block an acknowledgement', async () => {
+    const state = await start({ ...fruit, items: ['there', 'Sure', 'pears', 'are', 'Of', 'strawberries'] }, englishBank);
+    enter('Of course there are strawberries', true);
+    await submitted(state, fruit.correct);
+    assert(state.picks.join(' ') === fruit.correct && !notice(state.root), 'The partial phrase won');
+  });
   for (const [draft, explain] of [
     ["Of course, there's strawberries", true], ['Sure, there’s strawberries!', true],
     ['Certainly, there are strawberries.', false], ['Of course, there’re strawberries!', false]
@@ -1123,6 +1137,135 @@
     await submitted(state, 'mela');
     assert(!notice(state.root) && stage.querySelector('[data-test~="blame-incorrect"]'), 'The exact answer was changed');
   });
+  function nestAnswer({ root, options }) {
+    const selected = root.querySelector('[data-test="selected-tokens"]');
+    const answer = make('div');
+    const measured = make('div');
+    const lines = make('div');
+    lines.className = 'answer-lines';
+    measured.append(options);
+    answer.append(lines, selected, measured);
+    root.append(answer);
+    return { answer, lines, selected };
+  }
+  for (const correct of [true, false]) {
+    await check('Delayed ' + (correct ? 'positive' : 'negative') + ' feedback preserves native grading', async () => {
+      const answer = 'I need a pear and an apple';
+      const state = render({
+        type: 'translate', prompt: 'Io ho bisogno di una pera e una mela.',
+        items: ['pear', 'a', 'I', 'and', 'even', 'do', 'apple', 'an', 'need'], correct: answer
+      });
+      englishBank(state);
+      const { lines } = nestAnswer(state);
+      const grade = state.next.onclick;
+      let flashes = 0;
+      state.next.onclick = async () => {
+        state.next.parentElement.remove();
+        await frame();
+        if (visible(lines) || visible(state.options) || !ui()) flashes++;
+        state.replaceFooter();
+        const shell = make('div', 'player-feedback');
+        state.next.before(shell);
+        if (!correct) shell.append(make('span', 'blame-correct-answer', answer));
+        for (let i = 0; i < 3; i++) {
+          await frame();
+          if (visible(lines) || visible(state.options) || !ui()) flashes++;
+        }
+        grade();
+      };
+      await frame();
+      const draft = correct ? answer : 'I need an apple';
+      const field = edit(draft);
+      const top = field.getBoundingClientRect().top;
+      enter(draft, true);
+      await submitted(state, draft);
+      assert(!flashes && visible(state.next), 'The bank flashed or Continue was hidden');
+      if (correct) {
+        assert(visible(field) && field.readOnly && !visible(lines) && !visible(state.options) &&
+          Math.abs(field.getBoundingClientRect().top - top) <= 1, 'The correct answer changed position');
+      } else {
+        assert(!ui() && visible(lines) && visible(state.options) &&
+          visible(stage.querySelector('[data-test~="blame-incorrect"]')), 'The correction was hidden');
+      }
+    });
+  }
+  await check('A native keyboard replacing a hidden answer wrapper stays usable', async () => {
+    const state = render(bank);
+    const { answer } = nestAnswer(state);
+    await frame();
+    const input = make('textarea', 'challenge-translate-input');
+    state.options.replaceChildren(input);
+    answer.replaceChildren(state.options);
+    await frame();
+    assert(!ui() && visible(input), 'The wrapper kept the native keyboard hidden');
+  });
+  await check('A late native keyboard is preferred only before typing begins', async () => {
+    for (const draft of ['', 'Matteo']) {
+      const state = await start(bank);
+      if (draft) edit(draft);
+      const keyboard = make('button', 'player-toggle-keyboard', 'Use keyboard');
+      keyboard.onclick = () => {
+        state.options.remove();
+        state.root.append(make('textarea', 'challenge-translate-input'));
+      };
+      state.next.before(keyboard);
+      await frame();
+      await frame();
+      if (draft) assert(ui()?.querySelector('textarea').value === draft, 'The late switch discarded the draft');
+      else assert(!ui() && visible(state.root.querySelector('textarea')), 'The late native keyboard was missed');
+    }
+  });
+  await check('Familiar translation reveals tiles on request and keeps correct feedback stable', async () => {
+    const state = render({
+      type: 'translate', prompt: 'Matteo, tu hai bisogno di tre pere?',
+      items: ['Matteo', 'an', 'do', 'you', 'need', 'three', 'or', 'pears'],
+      correct: 'Matteo do you need three pears'
+    }, () => {
+      // The next exercise can reuse the same answer container.
+      stage.querySelector('[data-test~="blame"]').remove();
+      state.root.dataset.test = 'challenge challenge-match';
+      state.root.querySelector('h1').textContent = 'Match the pairs';
+    });
+    const { root, options } = state;
+    root.querySelector('h1').textContent = 'Write this in English';
+    for (const tile of options.children) tile.querySelector('span').lang = 'en';
+    const { answer, lines, selected } = nestAnswer(state);
+    const height = lines.getBoundingClientRect().height;
+    const restored = () => visible(lines) && visible(options) && visible(selected) &&
+      lines.getBoundingClientRect().height === height;
+    await frame();
+    const host = root.querySelector('[data-recall]');
+    assert(host && !answer.contains(host) && !visible(lines) && !visible(options),
+      'The typing panel entered the measured area or left empty rows visible');
+    assert(ui().querySelector('#reveal')?.textContent === 'Use word bank', 'The word bank switch was missing');
+    const draft = 'Matteo, do you';
+    const back = await revealDraft(state, draft);
+    assert(restored() && back.textContent === 'Use keyboard' && !answer.contains(back),
+      'The original rows or keyboard switch did not return');
+    options.children[0].click();
+    await frame();
+    back.click();
+    await frame();
+    assert(!ui() && visible(state.next) && !state.next.disabled && state.picks[0] === 'Matteo' &&
+      !state.submissions.length, 'Typing replaced a manual answer');
+    selected.querySelector('button').click();
+    await frame();
+    back.click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === draft && !visible(lines) && !visible(options),
+      'Returning to typing lost the draft or exposed the empty rows');
+    const answerText = 'Matteo, do you need three pears?';
+    enter(answerText, true);
+    await submitted(state, 'Matteo do you need three pears');
+    const input = ui()?.querySelector('textarea');
+    assert(state.picks.length === 6 && input?.readOnly && visible(input) && input.value === answerText &&
+      !visible(lines) && !visible(options) && !visible(selected), 'Correct feedback exposed the tile layout');
+    assert(visible(state.next) && !state.next.disabled && state.next.textContent === 'Continue' &&
+      visible(stage.querySelector('[data-test~="blame-correct"]')), 'Native feedback or Continue was hidden');
+    state.next.click();
+    await frame();
+    assert(state.continued && restored() && !ui(), 'The next exercise inherited the typing layout');
+  });
   for (const lang of ['en', 'it']) {
     await check('Guided typing leaves the answer lines and tile layout intact (' + lang + ')', async () => {
       const correct = lang === 'en' ? 'a grapefruit' : 'un pompelmo';
@@ -1135,14 +1278,7 @@
       root.prepend(make('span', '', 'NEW WORD'));
       if (lang === 'en') root.querySelector('h1').textContent = 'Write this in English';
       for (const tile of options.children) tile.querySelector('span').lang = lang;
-      const selected = root.querySelector('[data-test="selected-tokens"]');
-      const answer = make('div');
-      const measured = make('div');
-      const lines = make('div');
-      lines.className = 'answer-lines';
-      measured.append(options);
-      answer.append(lines, selected, measured);
-      root.append(answer);
+      const { answer, selected } = nestAnswer(state);
       await frame();
       const host = root.querySelector('[data-recall]');
       assert(host && host.parentElement === root && root.lastElementChild === host,
