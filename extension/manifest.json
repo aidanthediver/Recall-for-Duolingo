@@ -12,7 +12,7 @@
   "content_scripts": [{
     "matches": ["https://www.duolingo.com/*", "https://duolingo.com/*"],
     "css": ["content.css"],
-    "js": ["vocabulary.js", "matcher.js", "learning.js", "content.js"],
+    "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "content.js"],
     "run_at": "document_start"
   }]
 }

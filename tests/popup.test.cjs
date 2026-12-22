@@ -22,7 +22,8 @@ async function openPopup(fail, initial = {}) {
       focus() { this.focused = true; }
     };
   }
-  for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved', 'review', 'forget-all']) {
+  for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved',
+    'review', 'forget-all', 'personalised', 'clear-hints']) {
     assert.ok(source('popup.html').includes('id="' + key + '"'));
     controls[key] = element();
   }
@@ -37,6 +38,7 @@ async function openPopup(fail, initial = {}) {
   };
   await vm.runInNewContext(source('popup.js'), {
     chrome: { storage: { local: storage, onChanged: { addListener(fn) { changed = fn; } } } },
+    crypto: { randomUUID: () => '437b0c25-9c98-4c0a-8d9e-c1f853ea85cf' },
     document: { getElementById: key => controls[key], createElement: element }
   });
   return { controls, writes, changed, values };
@@ -118,4 +120,57 @@ test('failed deletion leaves saved corrections visible', async () => {
   assert.equal(writes.length, 0);
   assert.equal(controls.edits.children.length, 1);
   assert.match(controls.status.textContent, /Could not forget/);
+});
+
+const hintModel = [['ab39c517e2a1cd45', 3]];
+
+test('personalised hints start off and pausing retains this profile’s history', async () => {
+  const { controls, values, writes, changed } = await openPopup(false, { learning: true });
+  const clear = controls['clear-hints'];
+  assert.equal(controls.personalised.checked, false);
+  assert.equal(clear.hidden, true);
+  assert.deepEqual(writes, []);
+  controls.personalised.checked = true;
+  await controls.personalised.change();
+  changed({ hintModel: { newValue: hintModel } }, 'sync');
+  assert.equal(clear.hidden, true);
+  values.hintModel = hintModel;
+  changed({ hintModel: { newValue: hintModel } }, 'local');
+  assert.equal(clear.hidden, false);
+  controls.personalised.checked = false;
+  await controls.personalised.change();
+  assert.deepEqual(writes, [{ personalised: true }, { personalised: false }]);
+  assert.equal(controls.learning.checked, true);
+  assert.equal(clear.hidden, false);
+  assert.deepEqual(values.hintModel, hintModel);
+  assert.match(controls.status.textContent, /paused/);
+  changed({ hintModel: {} }, 'local');
+  assert.equal(clear.hidden, true);
+});
+
+test('clearing paused hints resets the generation and keeps corrections intact', async () => {
+  const { controls, values, writes } = await openPopup(false, { edits: [edit], hintModel, hintGeneration: 'old' });
+  const clear = controls['clear-hints'];
+  assert.equal(clear.hidden, false);
+  await Promise.all([clear.click(), clear.click()]);
+  assert.deepEqual(writes, [{ hintModel: [], hintGeneration: '437b0c25-9c98-4c0a-8d9e-c1f853ea85cf' }]);
+  assert.deepEqual(values.edits, [edit]);
+  assert.equal(clear.hidden, true);
+  assert.equal(controls.personalised.focused, true);
+  assert.match(controls.status.textContent, /history cleared/);
+});
+
+test('failed hint updates preserve the previous setting and allow another reset', async () => {
+  const { controls, values, writes } = await openPopup(true, { personalised: true, hintModel });
+  const clear = controls['clear-hints'];
+  controls.personalised.checked = false;
+  await controls.personalised.change();
+  assert.equal(controls.personalised.checked, true);
+  assert.match(controls.status.textContent, /Could not save/);
+  await clear.click();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(values.hintModel, hintModel);
+  assert.equal(clear.hidden, false);
+  assert.equal(clear.disabled, false);
+  assert.match(controls.status.textContent, /Could not clear hint history/);
 });

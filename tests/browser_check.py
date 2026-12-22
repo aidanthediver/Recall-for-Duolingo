@@ -82,7 +82,7 @@ def check_popup(request, folder, profile):
     print('Browser:', request('Browser.getVersion')['product'])
     extension = request('Extensions.loadUnpacked', path=str(folder))['id']
     url = f'chrome-extension://{extension}/popup.html'
-    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False)
+    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False, personalised=False)
 
     def evaluate(expression):
         response = request('Runtime.evaluate', session, expression=expression,
@@ -113,6 +113,8 @@ def check_popup(request, folder, profile):
         raise SystemExit('Expected default controls and empty local storage')
     if not evaluate("document.querySelector('#saved').hidden && !document.querySelector('#edits li')"):
         raise SystemExit('Unexpected saved correction in a fresh profile')
+    if not evaluate("document.querySelector('#clear-hints').hidden"):
+        raise SystemExit('Unexpected hint history in a fresh profile')
     print(f'Profile {profile}: installed Recall {version}, checked popup, icon and defaults')
     if profile == 2:
         return extension
@@ -130,6 +132,35 @@ def check_popup(request, folder, profile):
         !!document.querySelector('#saved:not([hidden])') &&
         document.querySelector('#edits span')?.textContent === 'in the school → at the school'""")
     print('A second popup read the changed setting and one sample correction')
+
+    # Use synthetic counts to check the real popup without a lesson or network.
+    toggle = "document.querySelector('#personalised')"
+    clear = "document.querySelector('#clear-hints')"
+    sample = """chrome.storage.local.get({hintGeneration: ''}).then(({hintGeneration}) =>
+        chrome.storage.local.set({hintEpoch: hintGeneration, hintModel: [['ab39c517e2a1cd45', 3]]}))"""
+    evaluate(f'{toggle}.click()')
+    wait(f'!{toggle}.disabled && {toggle}.checked')
+    evaluate(sample)
+    wait(f'!{clear}.hidden && !{clear}.disabled')
+    evaluate(f'{toggle}.click()')
+    wait(f'!{toggle}.disabled && !{toggle}.checked')
+    session = open_page(request, url)
+    wait(f"!!document.querySelector('#personalised:enabled:not(:checked)') && !{clear}.hidden")
+    evaluate(f'{clear}.click()')
+    wait(f'{clear}.hidden && !{clear}.disabled')
+    stored = evaluate('chrome.storage.local.get(null)')
+    if (stored.get('hintModel') != [] or not stored.get('hintGeneration') or stored.get('personalised') is not False
+            or len(stored.get('edits', [])) != 1):
+        raise SystemExit('Clearing hint history changed unrelated data or left stale hints')
+    # Keep history and the enabled preference in profile one during the isolation check.
+    evaluate(f'{toggle}.click()')
+    wait(f'!{toggle}.disabled && {toggle}.checked')
+    evaluate(sample)
+    wait(f'!{clear}.hidden')
+    seeded = evaluate('chrome.storage.local.get(null)')
+    if not seeded.get('personalised') or seeded.get('hintEpoch') != stored['hintGeneration']:
+        raise SystemExit('Expected active sample history in the first profile')
+    print('Personalised hints enabled, paused, cleared, and re-enabled')
     return extension
 
 
