@@ -378,6 +378,7 @@
     const old = current;
     if (!old) return;
     current = null;
+    clearTimeout(old.footerTimer);
     if (old.input) old.input.value = '';
     old.host.remove();
     for (const el of old.masked) el.removeAttribute('data-recall-hide');
@@ -616,7 +617,7 @@
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
       message.textContent = '';
-      send.disabled = s.busy || !input.value.trim();
+      send.disabled = s.busy || !s.next.isConnected || !input.value.trim();
       input.removeAttribute('aria-invalid');
     });
     if (draft) {
@@ -773,9 +774,9 @@
   }
 
   async function submit(s, trusted) {
-    if (s.busy || !s.input.value.trim() || !isCurrent(s)) return;
+    if (s.busy || !s.next.isConnected || !s.input.value.trim() || !isCurrent(s)) return;
     const fresh = descriptor(s.root);
-    if (!fresh || fresh.key !== s.key || fresh.lang !== s.lang || !s.next.isConnected || !disabled(s.next)) {
+    if (!fresh || fresh.key !== s.key || fresh.lang !== s.lang || !disabled(s.next)) {
       reveal(s);
       return;
     }
@@ -941,6 +942,25 @@
     if (current?.busy) return;
     if (skipped && (skipped.root !== root || skipped.prompt !== promptKey(root))) clearSkipped();
     const next = document.querySelector(NEXT);
+    // A replacement footer can arrive a frame later than the question.
+    // Keep the same editor only while the original answer is still valid.
+    if (!next && current && descriptor(root)?.key === current.key) {
+      const s = current;
+      if (!s.footerTimer) {
+        s.send.disabled = true;
+        s.footerTimer = setTimeout(() => {
+          if (current !== s) return;
+          if (!document.querySelector(NEXT)) unmount();
+          schedule();
+        }, 350);
+      }
+      return;
+    }
+    if (current?.footerTimer) {
+      clearTimeout(current.footerTimer);
+      current.footerTimer = null;
+      current.send.disabled = !current.input.value.trim();
+    }
     const ready = next && disabled(next);
     if (current?.guided && current.prompt === promptKey(root) && !all(root, NATIVE).some(visible) &&
         (selectedTiles(root).length || (next && !disabled(next)) ||
