@@ -73,9 +73,9 @@
     selected.className = exercise.sentence ? 'gap' : 'selected';
     const options = make('div', isBank ? 'word-bank' : '');
     options.className = 'options';
-    const next = make('button', 'player-next', 'Check');
+    let next = make('button', 'player-next', 'Check');
     next.disabled = true;
-    const footer = make('footer');
+    let footer = make('footer');
     footer.append(next);
     if (exercise.bubble) options.classList.add('replies');
     const state = { picks: [], submissions: [], root, next, options };
@@ -176,6 +176,14 @@
         state.continued = true;
         onContinue?.();
       };
+    };
+    state.replaceFooter = () => {
+      const replacement = next.cloneNode(true);
+      replacement.onclick = next.onclick;
+      state.next = next = replacement;
+      footer = make('footer');
+      footer.append(next);
+      stage.append(footer);
     };
     stage.replaceChildren(root, footer);
     return state;
@@ -525,10 +533,13 @@
   });
   for (const [sample, name] of [[bank, 'Word bank'], [choice, 'Multiple choice']]) {
     await check(name + ' stays concealed while Check loads', async () => {
-      const { next, options } = render(sample);
+      const { root, next, options } = render(sample);
+      const audio = make('button', 'challenge-audio', 'Listen');
+      root.querySelector('h1').after(audio);
       const footer = next.parentElement;
       footer.remove();
       await frame();
+      assert(visible(root.querySelector('h1')) && visible(audio), 'The question or audio flashed off');
       assert(![...options.children].some(visible), 'Answers flashed before Check appeared');
       await frame();
       stage.append(footer);
@@ -536,6 +547,27 @@
       assert(![...options.children].some(visible), 'Answers appeared beside the typing field');
     });
   }
+  await check('Replacing Check for one frame preserves typing without exposing tiles', async () => {
+    const state = await start(bank);
+    const input = edit('Un caffè');
+    state.next.parentElement.remove();
+    await frame();
+    assert(visible(input) && input.value === 'Un caffè' && ![...state.options.children].some(visible),
+      'The field vanished or the word bank flashed during replacement');
+    state.replaceFooter();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === 'Un caffè' && ![...state.options.children].some(visible),
+      'The replacement footer exposed the bank or lost the draft');
+    enter(bank.correct, true);
+    await submitted(state, bank.correct);
+  });
+  await check('A permanent loss of Check restores the native bank', async () => {
+    const state = await start(bank);
+    edit('Un caffè');
+    state.next.parentElement.remove();
+    await until(() => !ui() && [...state.options.children].every(visible), 'The word bank never returned');
+    assert(!state.picks.length && !state.submissions.length, 'The unfinished draft was used');
+  });
   await check('A missing Check button cannot leave the exercise hidden', async () => {
     const state = render(choice);
     state.next.remove();
