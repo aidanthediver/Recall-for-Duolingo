@@ -1455,14 +1455,9 @@
     await frame();
     back.click();
     await frame();
-    assert(!ui() && visible(state.next) && !state.next.disabled && state.picks[0] === 'Matteo' &&
-      !state.submissions.length, 'Typing replaced a manual answer');
-    selected.querySelector('button').click();
-    await frame();
-    back.click();
-    await frame();
-    assert(ui()?.querySelector('textarea').value === draft && !visible(lines) && !visible(options),
-      'Returning to typing lost the draft or exposed the empty rows');
+    assert(ui()?.querySelector('textarea').value === 'Matteo' && !visible(lines) && !visible(options) &&
+      state.picks[0] === 'Matteo' && !state.submissions.length,
+      'Returning to typing lost the manual selection or exposed the empty rows');
     const answerText = 'Matteo, do you need three pears?';
     enter(answerText, true);
     await submitted(state, 'Matteo do you need three pears');
@@ -1558,6 +1553,148 @@
     assert(!state.picks.length && !state.submissions.length, 'An option was selected');
     return back;
   }
+  async function typeFromTiles(state, indices) {
+    const back = await revealDraft(state, '');
+    for (const index of indices) state.options.children[index].click();
+    await frame();
+    assert(visible(back) && !back.disabled && back.textContent === 'Use keyboard',
+      'A manual selection blocked the keyboard switch');
+    back.click();
+    await frame();
+    const field = ui()?.querySelector('textarea');
+    assert(field && visible(field) && !field.readOnly && ui().activeElement === field,
+      'The transferred answer was not ready to edit');
+    assert(state.picks.length === indices.length && !state.submissions.length,
+      'Switching to typing changed or submitted the selection');
+    return field;
+  }
+  await check('A keyboard round trip keeps repeated tiles and a whole phrase', async () => {
+    const sample = {
+      type: 'translate', prompt: 'A tea and a coffee, please.',
+      items: ['un', 'caffè', 'e', 'per favore', 'tè', 'un'], correct: 'un tè e un caffè per favore'
+    };
+    const state = await start(sample);
+    const order = [5, 4, 2, 0, 1, 3];
+    const clicks = [];
+    for (const [i, button] of Array.from(state.options.children).entries()) {
+      button.addEventListener('click', () => clicks.push(i));
+    }
+    const field = await typeFromTiles(state, order);
+    assert(field.value === sample.correct, 'The draft changed the tile order or phrase');
+    const selected = state.root.querySelector('[data-test="selected-tokens"]');
+    const original = [...selected.children];
+    ui().querySelector('#reveal').click();
+    await frame();
+    assert(!ui() && visible(selected) && original.length === order.length &&
+      original.every((el, i) => selected.children[i] === el) && !state.submissions.length,
+      'Returning to the bank recreated or submitted the selection');
+    state.root.querySelector('[data-recall-return]').click();
+    await frame();
+    const check = ui().querySelector('#check');
+    check.click();
+    check.click();
+    await submitted(state, sample.correct);
+    assert(clicks.join() === order.join(), 'Unchanged tiles were selected again');
+  });
+  await check('Edits to transferred tiles take effect only on a valid Check', async () => {
+    const state = await start(library, englishBank);
+    const field = await typeFromTiles(state, [2, 0, 3]);
+    assert(field.value === 'in a shop', 'The wrong manual answer was transferred');
+    edit('');
+    await frame();
+    assert(ui().querySelector('#check').disabled && state.picks.join(' ') === 'in a shop' &&
+      !state.submissions.length, 'Clearing the draft changed the lesson');
+    enter('in a museum', true);
+    await frame();
+    assert(field.getAttribute('aria-invalid') === 'true' && state.picks.join(' ') === 'in a shop' &&
+      !state.submissions.length, 'Unmatched wording changed the original selection');
+    enter('in a library', true);
+    await submitted(state, library.correct);
+  });
+  await check('A compact draft can continue from selected tiles without extra spaces', async () => {
+    const sample = {
+      type: 'translate', prompt: 'Tea and water', items: ['水', 'と', '茶', 'お'], correct: 'お 茶 と 水'
+    };
+    const state = await start(sample, ({ root, options }) => {
+      root.querySelector('h1').textContent = 'Write this in Japanese';
+      for (const tile of options.children) tile.querySelector('span').lang = 'ja';
+    });
+    const field = await typeFromTiles(state, [3, 2]);
+    assert(field.value === 'お茶', 'The keyboard inserted spaces between Japanese tiles');
+    enter(field.value + 'と水', true);
+    await submitted(state, sample.correct);
+  });
+  await check('An unchanged selection keeps two words even with a matching phrase tile', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Certo!', items: ['of', 'course', 'of course'], correct: 'of course'
+    }, englishBank);
+    const field = await typeFromTiles(state, [0, 1]);
+    enter(field.value, true);
+    await submitted(state, 'of course');
+    assert(state.picks.length === 2, 'The selected words were replaced by a phrase');
+  });
+  await check('Japanese drafts retain spaces within a Latin place name', async () => {
+    const sample = {
+      type: 'translate', prompt: 'To New York', items: ['New', 'York', 'へ'], correct: 'New York へ'
+    };
+    const state = await start(sample, ({ root, options }) => {
+      root.querySelector('h1').textContent = 'Write this in Japanese';
+      for (const tile of options.children) tile.querySelector('span').lang = 'ja';
+    });
+    const field = await typeFromTiles(state, [0, 1]);
+    assert(field.value === 'New York', 'The place name lost its space');
+    enter(field.value + 'へ', true);
+    await submitted(state, sample.correct);
+  });
+  await check('Clearing a carried selection leaves an empty field', async () => {
+    const state = await start(library, englishBank);
+    await typeFromTiles(state, [2]);
+    ui().querySelector('#reveal').click();
+    await frame();
+    state.root.querySelector('[data-test="selected-tokens"] button').click();
+    await frame();
+    state.root.querySelector('[data-recall-return]').click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === '' && ui().querySelector('#check').disabled &&
+      !state.submissions.length && !state.picks.length, 'Cleared words returned to the draft');
+  });
+  await check('Enter outside the editor cannot grade hidden tiles', async () => {
+    const state = await start(library, englishBank);
+    const field = await typeFromTiles(state, [2, 0, 3]);
+    edit('in a library');
+    field.blur();
+    const shortcut = event => {
+      if (event.key === 'Enter' && !event.defaultPrevented) state.next.click();
+    };
+    document.addEventListener('keydown', shortcut);
+    try {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await frame();
+      assert(!state.submissions.length && state.picks.join(' ') === 'in a shop',
+        'A page shortcut checked the old selection');
+    } finally {
+      document.removeEventListener('keydown', shortcut);
+    }
+    enter('in a library', true);
+    await submitted(state, 'in a library');
+  });
+  await check('Use keyboard carries goodbye into an editable answer', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Arrivederci!', items: ['hello', 'goodbye'], correct: 'goodbye'
+    }, englishBank);
+    const field = await typeFromTiles(state, [1]);
+    assert(field.value === 'goodbye' && field.selectionStart === 7 && field.selectionEnd === 7,
+      'The word or the insertion point was lost');
+    edit('goodbye!');
+    ui().querySelector('#reveal').click();
+    await frame();
+    state.root.querySelector('[data-recall-return]').click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === 'goodbye!' && !state.submissions.length,
+      'An unchanged selection discarded a keyboard edit');
+    enter('goodbye!', true);
+    await submitted(state, 'goodbye');
+  });
   for (const [sample, name] of [[bank, 'Guided word bank'], [choice, 'Multiple choice']]) {
     const prepare = sample === bank ? guidedBank : start;
     await check(name + ' restores the draft after showing choices', async () => {
@@ -1578,7 +1715,11 @@
       await frame();
       assert(state.picks.length === 1 && state.picks[0] === sample.items[0] && !state.submissions.length,
         'Returning erased or submitted the manual selection');
-      assert(!ui() && visible(state.next) && !state.next.disabled, 'Manual checking was blocked');
+      if (sample === bank) {
+        assert(ui()?.querySelector('textarea').value === sample.items[0], 'The selected word was lost');
+      } else {
+        assert(!ui() && visible(state.next) && !state.next.disabled, 'Manual checking was blocked');
+      }
     });
   }
   await check('A new question discards the return button and draft', async () => {
