@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+  --text: #173447;
+  --muted: #506878;
+  --line: #dce7eb;
+  --tint: #eff9fa;
+  --on: #087991;
+  --off: #728591;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #ebf4f7;
+    --muted: #b5c8d1;
+    --line: #3c515c;
+    --tint: #1e3841;
+    --on: #10899e;
+    --off: #687582;
+  }
+  body { background: #14252e }
+}
+* { box-sizing: border-box }
+body { width: 328px; margin: 0; padding: 18px; color: var(--text); font: 14px/1.4 system-ui, sans-serif }
+header { display: flex; align-items: center; gap: 10px; padding: 0 2px 18px }
+h1 { font-size: 20px; line-height: 1.1; letter-spacing: -.6px; margin: 0 }
+header span, small, footer { font-size: 12px; color: var(--muted) }
+label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 4px; font-weight: 650; cursor: pointer }
+label.main { background: var(--tint); padding: 12px; border-radius: 13px; font-size: 15px }
+label + label + label, footer { border-top: 1px solid var(--line) }
+small { display: block; font-weight: 450; margin-top: 4px }
+input { appearance: none; flex: none; height: 24px; width: 42px; border-radius: 20px; padding: 3px; margin: 0; background: var(--off); cursor: pointer }
+input:checked { background: var(--on) }
+input:disabled { opacity: .5 }
+:focus-visible { outline: 3px solid #42bcd4; outline-offset: 2px }
+input::after { content: ''; display: block; height: 18px; width: 18px; background: white; border-radius: 50%; box-shadow: 0 1px 2px #0002 }
+input:checked::after { transform: translateX(18px) }
+details { padding: 0 4px 10px; font-size: 13px }
+summary { cursor: pointer; font-weight: 650; padding: 4px 0 }
+ul { list-style: none; margin: 4px 0; padding: 0; max-height: 120px; overflow-y: auto }
+li { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 5px 0; overflow-wrap: anywhere }
+li + li { border-top: 1px solid var(--line) }
+button { flex: none; font: inherit; font-weight: 600; color: inherit; background: var(--tint); border: 0; border-radius: 7px; padding: 6px 8px; cursor: pointer }
+button:focus-visible { outline-offset: -3px }
+button:hover { text-decoration: underline }
+footer { padding: 12px 4px 0; line-height: 1.55 }
+p { margin: 0 }
+p + p:not(:empty) { margin-top: 9px; font-size: 12px }
+kbd { font: 600 11px system-ui; padding: 1px 4px; border: solid 1px var(--line); border-bottom-width: 2px; border-radius: 5px }

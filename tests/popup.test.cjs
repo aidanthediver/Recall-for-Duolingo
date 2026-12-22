@@ -1,0 +1,121 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const base = path.join(__dirname, '..', 'extension');
+const source = name => readFileSync(path.join(base, name), 'utf8');
+
+async function openPopup(fail, initial = {}) {
+  const controls = {};
+  const writes = [];
+  const values = { native: false, ...initial };
+  function element() {
+    return {
+      children: [], disabled: true,
+      get lastElementChild() { return this.children.at(-1); },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren() { this.children = []; },
+      addEventListener(name, callback) { this[name] = callback; },
+      setAttribute(name, value) { this[name] = value; },
+      focus() { this.focused = true; }
+    };
+  }
+  for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved', 'review', 'forget-all']) {
+    assert.ok(source('popup.html').includes('id="' + key + '"'));
+    controls[key] = element();
+  }
+  let changed;
+  const storage = {
+    get: async defaults => structuredClone({ ...defaults, ...values }),
+    set: async diff => {
+      if (fail) throw new Error('Simulated storage error');
+      writes.push(structuredClone(diff));
+      Object.assign(values, diff);
+    }
+  };
+  await vm.runInNewContext(source('popup.js'), {
+    chrome: { storage: { local: storage, onChanged: { addListener(fn) { changed = fn; } } } },
+    document: { getElementById: key => controls[key], createElement: element }
+  });
+  return { controls, writes, changed, values };
+}
+
+test('toolbar loads saved preferences and saves only the changed setting', async () => {
+  const { controls, writes } = await openPopup(false);
+  assert.ok(controls.enabled.checked && controls.accents.checked);
+  assert.equal(controls.native.checked, false);
+  controls.accents.checked = false;
+  await controls.accents.change();
+  assert.deepEqual(writes, [{ accents: false }]);
+  assert.equal(controls.accents.disabled, false);
+});
+
+test('skipping clear vocabulary mistakes is opt-in and reversible', async () => {
+  const { controls, writes } = await openPopup(false);
+  assert.equal(controls.strict.checked, false);
+  assert.deepEqual(writes, []);
+  controls.strict.checked = true;
+  await controls.strict.change();
+  assert.equal((await openPopup(false, { strict: true })).controls.strict.checked, true);
+  controls.strict.checked = false;
+  await controls.strict.change();
+  assert.deepEqual(writes, [{ strict: true }, { strict: false }]);
+});
+
+test('toolbar rolls back a failed save', async () => {
+  const { controls, writes } = await openPopup(true);
+  controls.enabled.checked = false;
+  await controls.enabled.change();
+  assert.equal(controls.enabled.checked, true);
+  assert.equal(controls.enabled.disabled, false);
+  assert.equal(writes.length, 0);
+  assert.match(controls.status.textContent, /Could not save/);
+});
+
+const edit = { from: 'in', to: 'at', before: '', after: 'a school' };
+const other = { ...edit, after: 'the station' };
+
+test('learning is opt-in and switching it off keeps corrections available for review', async () => {
+  const { controls, writes, changed } = await openPopup(false);
+  assert.equal(controls.learning.checked, false);
+  assert.equal(controls.saved.hidden, true);
+  assert.equal(writes.length, 0);
+  controls.learning.checked = true;
+  await controls.learning.change();
+  changed({ edits: { newValue: [edit] } }, 'sync');
+  assert.equal(controls.saved.hidden, true);
+  changed({ edits: { newValue: [edit] } }, 'local');
+  controls.learning.checked = false;
+  await controls.learning.change();
+  assert.equal(controls.saved.hidden, false);
+  assert.equal(controls.edits.children[0].children[0].textContent, 'in a school → at a school');
+  assert.deepEqual(writes, [{ learning: true }, { learning: false }]);
+});
+
+test('the popup forgets the chosen correction by context and can clear all edits', async () => {
+  const { controls, writes, values, changed } = await openPopup(false, { edits: [edit, other] });
+  const [label, button] = controls.edits.children[0].children;
+  assert.equal(button['aria-describedby'], label.id);
+  const recent = { from: '<b>in</b>', to: 'at', before: 'arrive', after: '' };
+  values.edits.unshift(recent);
+  await button.click();
+  assert.deepEqual(writes, [{ edits: [recent, other] }]);
+  assert.equal(controls.edits.children[0].children[0].textContent, 'arrive <b>in</b> → arrive at');
+  assert.doesNotMatch(source('popup.js'), /innerHTML/);
+  changed({ edits: { newValue: values.edits } }, 'local');
+  assert.equal(controls.edits.children[0].lastElementChild.focused, true);
+  await controls['forget-all'].click();
+  assert.deepEqual(writes[1], { edits: [] });
+  assert.equal(controls.saved.hidden, true);
+  assert.equal(controls.learning.focused, true);
+});
+
+test('failed deletion leaves saved corrections visible', async () => {
+  const { controls, writes } = await openPopup(true, { edits: [edit] });
+  await controls.edits.children[0].lastElementChild.click();
+  assert.equal(writes.length, 0);
+  assert.equal(controls.edits.children.length, 1);
+  assert.match(controls.status.textContent, /Could not forget/);
+});
