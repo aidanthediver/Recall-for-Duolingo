@@ -39,3 +39,6 @@ jobs:
 
       - name: Test the extension
         run: node --test
+
+      - name: Exercise offline lessons in Chrome
+        run: python3 tests/browser_check.py

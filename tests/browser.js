@@ -1,0 +1,1293 @@
+'use strict';
+
+// A small stand-in for the lesson UI. Only clicks on the exercise buttons
+// can update the selection. Checking and grading happen separately.
+(async () => {
+  const stage = document.querySelector('#stage');
+  const summary = document.querySelector('#summary');
+  const results = document.querySelector('#results');
+  const bank = {
+    type: 'translate', prompt: 'A coffee, please.',
+    items: ['acqua', 'per favore', 'Un', 'caffè', 'la'], correct: 'Un caffè per favore'
+  };
+  const choice = {
+    type: 'assist', prompt: 'How do you say “water” in Italian?',
+    items: ['latte', 'acqua', 'pane'], correct: 'acqua'
+  };
+  const tomato = {
+    type: 'select', prompt: 'Which one of these is “tomato”?',
+    items: ['italiano', 'pomodoro', 'spagnolo'], correct: 'pomodoro'
+  };
+  const library = {
+    type: 'translate', prompt: 'In una biblioteca',
+    items: ['a', 'library', 'in', 'shop'], correct: 'in a library'
+  };
+  const chat = {
+    type: 'dialogue', prompt: 'Complete the chat', bubble: 'C’è un mercato qui.',
+    items: ['Perfetto, io ho bisogno di un pomodoro.', 'Ah, io studio italiano con Alessandro.'],
+    correct: 'Perfetto, io ho bisogno di un pomodoro.'
+  };
+  const blank = {
+    type: 'tapCloze', prompt: 'Fill in the blank', sentence: 'Io ho bisogno di un pomodoro! C’è un ____ qui?',
+    items: ['buongiorno', 'negozio', 'buonasera', 'salve'], correct: 'negozio'
+  };
+  const keyboard = {
+    type: 'native', prompt: 'Teo, I need a mandarin.',
+    items: ['di', 'un', 'bisogno', 'io', 'Teo', 'pomodoro', 'ho', 'mandarino'],
+    correct: 'Teo io ho bisogno di un mandarino'
+  };
+  const meaning = {
+    type: 'assist', prompt: 'Select the correct meaning', bubble: 'apples',
+    items: ['pomodoro', 'mele', 'francese'], correct: 'mele'
+  };
+  const article = {
+    type: 'translate', prompt: 'una mela', items: ['please', 'apple', 'I', 'an'], correct: 'an apple'
+  };
+
+  function make(tag, test, text = '') {
+    const el = document.createElement(tag);
+    if (test) el.dataset.test = test;
+    el.textContent = text;
+    return el;
+  }
+
+  function render(exercise, onContinue) {
+    const { type, items, prompt, correct } = exercise;
+    const translation = type === 'translate' || type === 'native';
+    const isBank = translation || !!exercise.sentence;
+    const root = make('section', 'challenge challenge-' + (type === 'native' ? 'translate' : type));
+    const title = make('h1', 'challenge-header', translation ? 'Write this in Italian' : prompt);
+    root.append(title);
+    if (exercise.bubble) {
+      const bubble = make('p', 'hint-sentence', exercise.bubble);
+      bubble.className = 'bubble';
+      root.append(bubble);
+    }
+    if (translation) {
+      const question = make('p', 'hint-sentence', prompt);
+      question.className = 'prompt';
+      root.append(question);
+    }
+
+    const selected = make(exercise.sentence ? 'span' : 'div', 'selected-tokens');
+    selected.className = exercise.sentence ? 'gap' : 'selected';
+    const options = make('div', isBank ? 'word-bank' : '');
+    options.className = 'options';
+    const next = make('button', 'player-next', 'Check');
+    next.disabled = true;
+    const footer = make('footer');
+    footer.append(next);
+    if (exercise.bubble) options.classList.add('replies');
+    const state = { picks: [], submissions: [], root, next, options };
+
+    if (isBank || type === 'match') {
+      if (exercise.sentence) {
+        const [before, after] = exercise.sentence.split('____');
+        const line = make('p', 'hint-sentence', before);
+        line.className = 'prompt';
+        line.append(selected, after);
+        root.append(line, options);
+      } else {
+        root.append(selected, options);
+      }
+      for (const label of items) {
+        const tile = make('button', 'challenge-tap-token');
+        const text = make('span', 'challenge-tap-token-text', label);
+        text.lang = 'it';
+        tile.append(text);
+        tile.onclick = () => {
+          if (exercise.sentence) selected.firstElementChild?.click();
+          const copy = tile.cloneNode(true);
+          selected.append(copy);
+          state.picks.push(label);
+          tile.disabled = true;
+          tile.setAttribute('aria-disabled', 'true');
+          next.disabled = false;
+          copy.onclick = () => {
+            state.picks.splice([...selected.children].indexOf(copy), 1);
+            copy.remove();
+            tile.disabled = false;
+            tile.removeAttribute('aria-disabled');
+            next.disabled = !state.picks.length;
+          };
+        };
+        options.append(tile);
+      }
+    } else {
+      root.append(options);
+      options.setAttribute('role', 'radiogroup');
+      items.forEach((label, i) => {
+        const card = type === 'select';
+        const option = make('button', card ? 'challenge-choice-card' : 'challenge-choice');
+        option.setAttribute('role', 'radio');
+        option.setAttribute('aria-checked', 'false');
+        const key = make('kbd', '', String(i + 1));
+        const text = make('span', card ? 'challenge-choice' : '', label);
+        text.lang = 'it';
+        option.append(key, text);
+        option.onclick = () => {
+          for (const el of options.children) el.setAttribute('aria-checked', String(el === option));
+          state.picks = [label];
+          next.disabled = false;
+        };
+        options.append(option);
+      });
+    }
+
+    if (type === 'native') {
+      const input = make('textarea', 'challenge-translate-input');
+      input.placeholder = 'Write in Italian';
+      const toggle = make('button', 'player-toggle-keyboard');
+      const label = make('span', '', 'Use word bank');
+      toggle.append(label);
+      footer.prepend(toggle);
+      const update = () => { next.disabled = input.isConnected ? !input.value.trim() : !state.picks.length; };
+      input.oninput = update;
+      toggle.onclick = () => {
+        if (input.isConnected) {
+          input.remove();
+          root.append(selected, options);
+          label.textContent = 'Use keyboard';
+        } else {
+          selected.remove();
+          options.remove();
+          root.append(input);
+          label.textContent = 'Use word bank';
+        }
+        update();
+      };
+      selected.remove();
+      options.remove();
+      root.append(input);
+      Object.assign(state, { toggle, input });
+    }
+
+    next.onclick = () => {
+      for (const button of root.querySelectorAll('button')) button.disabled = true;
+      state.toggle?.remove();
+      const answer = state.input?.isConnected ? state.input.value.trim().replace(/[,.!?]/g, '') : state.picks.join(' ');
+      state.submissions.push(answer);
+      const ok = answer.toLowerCase() === correct.toLowerCase();
+      const feedback = make('div', 'blame blame-' + (ok ? 'correct' : 'incorrect'),
+        ok ? 'Correct!' : 'The answer is “' + correct + '”.');
+      footer.prepend(feedback);
+      next.textContent = 'Continue';
+      next.onclick = () => {
+        state.continued = true;
+        onContinue?.();
+      };
+    };
+    stage.replaceChildren(root, footer);
+    return state;
+  }
+
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const ui = () => document.querySelector('[data-recall]')?.shadowRoot;
+  const visible = el => el.checkVisibility
+    ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    : el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
+  const assert = (condition, issue) => { if (!condition) throw Error(issue); };
+  async function until(predicate, issue) {
+    const end = performance.now() + 2500;
+    while (!predicate()) {
+      assert(performance.now() < end, issue);
+      await delay(25);
+    }
+  }
+  async function start(sample, prepare) {
+    const state = render(sample);
+    prepare?.(state);
+    await until(() => ui()?.querySelector('textarea'), 'Typing field did not appear');
+    await until(() => visible(ui().querySelector('textarea')) &&
+      ![...stage.querySelectorAll('.options button')].some(visible), 'The typing field did not replace the choices');
+    return state;
+  }
+  function edit(text) {
+    const input = ui().querySelector('textarea');
+    input.focus();
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    return input;
+  }
+  function enter(text, keyboard = false) {
+    const input = edit(text);
+    if (keyboard) {
+      input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', cancelable: true, bubbles: true, composed: true
+      }));
+      input.dispatchEvent(new KeyboardEvent('keyup', {
+        key: 'Enter', code: 'Enter', cancelable: true, bubbles: true, composed: true
+      }));
+    } else {
+      ui().querySelector('#check').click();
+    }
+  }
+  async function submitted(state, expected) {
+    await until(() => state.submissions.length, 'The lesson did not receive the answer');
+    await delay(100);
+    assert(state.submissions.length === 1 && state.submissions[0] === expected,
+      'Expected “' + expected + '”, received “' + state.submissions.join(' / ') + '”');
+    assert(!state.continued, 'Feedback was dismissed automatically');
+  }
+
+  let failures = 0;
+  async function check(name, run) {
+    if (!results) return;
+    const row = make('li', '', name);
+    results.append(row);
+    try {
+      await run();
+      row.textContent = 'Passed · ' + name;
+    } catch (error) {
+      failures++;
+      row.className = 'failed';
+      row.textContent = 'Failed · ' + name + '. ' + error.message;
+    }
+  }
+
+  await check('Word bank accepts a phrase tile and accented text in the typed order', async () => {
+    const state = await start(bank);
+    enter('Un caffè, per favore.');
+    await submitted(state, bank.correct);
+  });
+  const phrase = {
+    type: 'translate', prompt: 'Certo, tre mele.',
+    items: ['Sure', 'apples', 'you', 'of course', 'three'], correct: 'of course three apples'
+  };
+  function phraseTile(style) {
+    const state = render(phrase);
+    state.root.prepend(make('span', '', 'NEW WORD'));
+    state.root.querySelector('h1').textContent = 'Write this in English';
+    const tile = state.options.children[3];
+    const text = tile.firstElementChild;
+    if (style === 'siblings') {
+      text.textContent = 'of';
+      tile.append(make('span', 'challenge-tap-token-text', 'course'));
+    }
+    if (style === 'nested') text.replaceChildren(make('span', '', 'of'), make('span', '', 'course'));
+    if (style === 'break') text.replaceChildren('of', make('br'), 'course');
+    if (style === 'space') text.textContent = 'of\u200bcourse';
+    if (style === 'accessible') {
+      text.textContent = 'ofcourse';
+      tile.setAttribute('aria-label', 'of course');
+    }
+    for (const button of state.options.children) button.querySelector('span').lang = 'en';
+    return state;
+  }
+  for (const style of ['plain', 'siblings', 'nested', 'break', 'space', 'accessible']) {
+    await check('A two-word button is read as one tile (' + style + ')', async () => {
+      const state = phraseTile(style);
+      await frame();
+      assert(ui() && visible(state.options), 'The new term lost its choices');
+      enter('of three apples');
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'A partial phrase used the whole tile');
+      enter(['siblings', 'break', 'plain'].includes(style) ? 'of course three apples' : 'Of course, three apples.', true);
+      await submitted(state, phrase.correct);
+      assert(state.picks.length === 3 && state.picks[0] === 'of course', 'A phrase tile was split or reused');
+    });
+  }
+  for (const style of ['siblings', 'nested']) {
+    await check('A mixed answer inserts the whole phrase and keeps the quantity (' + style + ')', async () => {
+      const state = phraseTile(style);
+      await frame();
+      state.options.children[3].lastElementChild.click();
+      const value = ui().querySelector('textarea').value;
+      assert(value === 'of course' && !state.picks.length, 'The tile inserted less than the complete phrase');
+      enter(value + ', two apples');
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'The quantity was changed');
+      enter(value + ', three apples', true);
+      await submitted(state, phrase.correct);
+    });
+  }
+  await check('An extra quantity stays in the draft and prompts a retry', async () => {
+    const state = await guidedBank({
+      type: 'translate', prompt: 'Tu hai bisogno di fragole?',
+      items: ['you', 'strawberries', 'apples', 'need', 'Do', 'three'], correct: 'Do you need strawberries'
+    }, 'en');
+    enter('You need two strawberries', true);
+    await frame();
+    assert(ui().querySelector('textarea').value === 'You need two strawberries' &&
+      ui().querySelector('#message').textContent.includes('“two”') && !state.picks.length &&
+      !state.submissions.length, 'The quantity was dropped or changed without warning');
+    enter('You need strawberries', true);
+    await submitted(state, 'Do you need strawberries');
+  });
+  for (const draft of ['One carrot right', 'One carrot, right?']) {
+    await check('A confirmation keeps the same noun and tag for “' + draft + '”', async () => {
+      const sample = {
+        type: 'translate', prompt: 'Una carota, vero?', items: ['carrots', 'need', 'right', 'carrot', 'A'],
+        correct: 'A carrot right'
+      };
+      const state = await start(sample, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Write this in English';
+        for (const item of options.children) item.querySelector('span').lang = 'en';
+      });
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(!state.root.querySelector('[data-recall-note]'), 'An article change produced a number warning');
+    });
+  }
+  await check('Accent shortcuts follow the answer language and preserve a draft', async () => {
+    const state = await start(bank);
+    const keys = () => ui().querySelector('#accents');
+    assert(keys().textContent === 'àèéìòù', 'Missing Italian accents');
+    edit('caf');
+    for (const tile of state.options.children) tile.querySelector('span').lang = 'es-MX';
+    await frame();
+    assert(keys().textContent.includes('ñ') && !keys().textContent.includes('à'), 'Wrong regional layout');
+    assert(ui().querySelector('textarea').value === 'caf', 'Language update lost the draft');
+    for (const tile of state.options.children) tile.querySelector('span').lang = 'en-GB';
+    await frame();
+    assert(keys().hidden && !keys().childElementCount, 'Unrelated shortcuts remained visible');
+    assert(!state.picks.length && !state.submissions.length, 'Changing language submitted an answer');
+  });
+  for (const [heading, prompt, lang, answer, other] of [
+    ['Write this in French', 'cat', 'fr', 'chat', 'chien'],
+    ['Escribe esto en alemán', 'manzana', 'de', 'Apfel', 'Buch'],
+    ['Écris ceci en espagnol', 'chien', 'es', 'perro', 'gato'],
+    ['Write this in Japanese', 'apple', 'ja', 'りんご', '犬'],
+    ['Write this in Arabic', 'cat', 'ar', 'قطة', 'كلب'],
+    ['Write this in Thai', 'book', 'th', 'หนังสือ', 'แมว']
+  ]) {
+    await check('The heading supplies the answer language for “' + heading + '”', async () => {
+      const state = await start({ type: 'translate', prompt, items: [other, answer], correct: answer },
+        ({ root, options }) => {
+          root.querySelector('h1').textContent = heading;
+          for (const item of options.children) item.querySelector('span').removeAttribute('lang');
+        });
+      assert(ui().querySelector('textarea').lang === lang, 'Missing answer language');
+      enter(answer, true);
+      await submitted(state, answer);
+    });
+  }
+  await check('Turkish Shift uses the dotted capital I', async () => {
+    const state = await start(bank, ({ options }) => {
+      for (const tile of options.children) tile.querySelector('span').lang = 'tr';
+    });
+    const button = [...ui().querySelectorAll('#accents button')].find(key => key.textContent === 'i');
+    button.dispatchEvent(new MouseEvent('click', { shiftKey: true }));
+    assert(ui().querySelector('textarea').value === 'İ' && !state.picks.length, 'Wrong Turkish capital');
+  });
+  await check('An unavailable word leaves every tile untouched and allows a retry', async () => {
+    const state = await start({ ...bank, items: ['ciao', 'ciao', 'buongiorno'], correct: 'ciao ciao' });
+    enter('ciao mare');
+    await delay(200);
+    assert(!state.picks.length && !state.submissions.length, 'A partial answer was selected');
+    enter('Ciao, ciao!', true);
+    await submitted(state, 'ciao ciao');
+  });
+  function schoolQuestion(subject) {
+    return start({
+      type: 'translate',
+      prompt: subject === 'German' ? 'Tu studi tedesco in una scuola?' : 'Tu studi italiano in una scuola?',
+      items: ['study', 'school', subject, 'you', 'art', 'at', 'a', 'music', 'do'],
+      correct: 'do you study ' + subject + ' at a school'
+    }, state => {
+      state.root.querySelector('h1').textContent = 'Write this in English';
+      state.tileClicks = 0;
+      for (const tile of state.options.children) {
+        tile.querySelector('span').lang = 'en';
+        tile.addEventListener('click', () => { state.tileClicks++; });
+      }
+    });
+  }
+  await check('One Check accepts “in a school” when the bank offers “at a school”', async () => {
+    const state = await schoolQuestion('German');
+    enter('Do you study German in a school?');
+    await submitted(state, 'do you study German at a school');
+  });
+  await check('One Enter supplies “do” for a question and matches the available preposition', async () => {
+    const state = await schoolQuestion('Italian');
+    enter('You study Italian in a school', true);
+    await submitted(state, 'do you study Italian at a school');
+  });
+  await check('An unavailable subject never selects a different subject', async () => {
+    const state = await schoolQuestion('Italian');
+    enter('Do you study German at a school?');
+    await delay(200);
+    assert(!state.tileClicks && !state.picks.length && !state.submissions.length,
+      'The exercise selected tiles for a different subject');
+  });
+  for (const draft of ['one apple', 'a apple', 'two apples']) {
+    await check('An isolated article in “' + draft + '” respects the quantity', async () => {
+      const state = await start(article, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Write this in English';
+        for (const tile of options.children) tile.querySelector('span').lang = 'en';
+      });
+      enter(draft, draft !== 'a apple');
+      if (draft === 'two apples') {
+        await delay(100);
+        assert(!state.picks.length && !state.submissions.length, 'A different quantity was selected');
+      } else {
+        await submitted(state, article.correct);
+        assert(state.picks.join(' ') === 'an apple', 'The bank used the wrong words');
+      }
+    });
+  }
+  for (const negative of [false, true]) {
+    await check(negative ? 'A missing negative leaves every tile untouched' : 'One Enter expands “There’s” into two tiles', async () => {
+      const sample = {
+        type: 'translate', prompt: 'C’è un mercato.',
+        items: ['there', 'is', 'a', 'over', 'market', 'goodbye'], correct: 'there is a market'
+      };
+      const clicks = [];
+      const state = await start(sample, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Write this in English';
+        for (const tile of options.children) {
+          tile.querySelector('span').lang = 'en';
+          tile.addEventListener('click', () => clicks.push(tile.textContent));
+        }
+      });
+      enter(negative ? 'There isn’t a market!' : 'There’s a market!', true);
+      if (negative) {
+        await delay(150);
+        assert(!clicks.length && !state.submissions.length, 'The negative was silently dropped');
+      } else {
+        await submitted(state, sample.correct);
+        assert(clicks.join(' ') === sample.correct, 'An extra tile was clicked');
+      }
+    });
+  }
+  await check('An opening interjection adapts without changing the rest of the sentence', async () => {
+    const sample = {
+      type: 'translate', prompt: 'Ah, io ho bisogno di un mandarino.',
+      items: ['Ah', 'I', 'need', 'a', 'mandarin', 'you', 'good evening'], correct: 'Ah I need a mandarin'
+    };
+    const state = await start(sample, ({ root, options }) => {
+      root.querySelector('h1').textContent = 'Write this in English';
+      for (const tile of options.children) tile.querySelector('span').lang = 'en';
+    });
+    enter('Oh, I need a mandarin!');
+    await submitted(state, sample.correct);
+  });
+  await check('A contraction matches the complete English choice', async () => {
+    const sample = {
+      type: 'assist', prompt: 'What does “C’è un mercato” mean?',
+      items: ['There is a museum', 'There is a market', 'There is no market'], correct: 'There is a market'
+    };
+    const state = await start(sample, ({ options }) => {
+      for (const item of options.children) item.querySelector('span').lang = 'en';
+    });
+    enter('There’s a market!');
+    await submitted(state, sample.correct);
+  });
+  await check('A numbered choice accepts its label without its shortcut', async () => {
+    const state = await start(choice);
+    enter('acqua');
+    await submitted(state, choice.correct);
+  });
+  await check('A real number in the answer survives an explicit keyboard shortcut', async () => {
+    const sample = { ...choice, items: ['1 litro', '2 litri', '3 litri'], correct: '1 litro' };
+    const state = await start(sample, ({ options }) => {
+      options.children[0].replaceChildren(make('kbd', '', '1'), make('span', '', '1'), ' litro');
+    });
+    enter('1 litro');
+    await submitted(state, sample.correct);
+  });
+  await check('A separate number badge and an ARIA Check button work together', async () => {
+    const state = await start(choice, ({ options, next }) => {
+      next.disabled = false;
+      next.setAttribute('aria-disabled', 'true');
+      for (const [i, option] of Array.from(options.children).entries()) {
+        const select = option.onclick;
+        const shortcut = make('span', '', String(i+1));
+        shortcut.prepend(make('svg', '', 'decoration'));
+        option.replaceChildren(shortcut, make('span', '', choice.items[i]));
+        option.onclick = () => { select(); next.setAttribute('aria-disabled', 'false'); };
+      }
+    });
+    enter('acqua', true);
+    await submitted(state, choice.correct);
+  });
+  await check('A prefixed tile can be removed as soon as it is used', async () => {
+    const state = await start(bank, ({ options }) => {
+      for (const [i, tile] of Array.from(options.children).entries()) {
+        tile.dataset.test = i + '-challenge-tap-token';
+        const select = tile.onclick;
+        tile.onclick = () => { select(); tile.remove(); };
+      }
+    });
+    enter('un caffè per favore');
+    await submitted(state, bank.correct);
+  });
+  await check('An unfinished IME composition never submits an answer', async () => {
+    const state = await start(choice);
+    const input = ui().querySelector('textarea');
+    input.value = 'acqua';
+    input.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', code: 'Enter', isComposing: true, bubbles: true, composed: true
+    }));
+    await delay(60);
+    assert(!state.picks.length && !state.submissions.length, 'Enter interrupted composition');
+  });
+  for (const [sample, name] of [[bank, 'Word bank'], [choice, 'Multiple choice']]) {
+    await check(name + ' stays concealed while Check loads', async () => {
+      const { next, options } = render(sample);
+      const footer = next.parentElement;
+      footer.remove();
+      await frame();
+      assert(![...options.children].some(visible), 'Answers flashed before Check appeared');
+      await frame();
+      stage.append(footer);
+      await until(() => ui() && visible(ui().querySelector('textarea')), 'Typing did not start');
+      assert(![...options.children].some(visible), 'Answers appeared beside the typing field');
+    });
+  }
+  await check('A missing Check button cannot leave the exercise hidden', async () => {
+    const state = render(choice);
+    state.next.remove();
+    await frame();
+    assert(![...state.options.children].some(visible), 'Choices flashed on entry');
+    await until(() => [...state.options.children].every(visible), 'Choices never returned');
+    state.root.append(make('span', '', 'Updated'));
+    await frame();
+    assert(!ui() && [...state.options.children].every(visible), 'The same question was hidden again');
+  });
+  await check('Overlapping exercises keep both sets of options concealed', async () => {
+    const previous = await start(choice);
+    const incoming = render(bank);
+    stage.prepend(previous.root);
+    await frame();
+    for (const { options } of [previous, incoming]) {
+      assert(![...options.children].some(visible), 'Choices flashed during the transition');
+    }
+    previous.root.remove();
+    await frame();
+    assert(ui()?.querySelector('textarea') && ![...incoming.options.children].some(visible),
+      'The incoming question did not take over');
+  });
+  await check('Use word bank overrides typing and allows repeated manual switches', async () => {
+    const state = render(keyboard);
+    await frame();
+    state.input.value = 'Teo, io';
+    state.input.dispatchEvent(new Event('input', { bubbles: true }));
+    state.toggle.click();
+    await frame();
+    assert([...state.options.children].every(visible), 'The manual bank flashed off on arrival');
+    await delay(400);
+    assert(!ui() && visible(state.options) && !state.input.isConnected && visible(state.toggle),
+      'Recall forced typing back on');
+    state.toggle.click();
+    await frame();
+    assert(visible(state.input) && state.input.value === 'Teo, io', 'The native keyboard or draft was lost');
+    state.toggle.click();
+    await frame();
+    for (const i of [4, 3, 6, 2, 0, 1, 7]) state.options.children[i].click();
+    await frame();
+    assert(!ui() && visible(state.next) && !state.next.disabled, 'Recall blocked manual checking');
+    state.next.click();
+    await submitted(state, keyboard.correct);
+    await start({ ...keyboard, type: 'translate' });
+  });
+  await check('A manual word bank survives replacement of the question and footer', async () => {
+    const state = render(keyboard);
+    state.toggle.dataset.test = 'player-toggle-word-bank';
+    state.toggle.onclick = () => stage.replaceChildren();
+    await frame();
+    state.toggle.click();
+    await frame();
+    const replacement = render({ ...keyboard, type: 'translate' });
+    const footer = replacement.next.parentElement;
+    footer.remove();
+    await frame();
+    assert(visible(replacement.options), 'Tiles disappeared while the footer loaded');
+    stage.append(footer);
+    await frame();
+    assert(!ui() && visible(replacement.options), 'The recreated exercise was switched back to typing');
+    replacement.root.querySelector('[data-test="hint-sentence"]').textContent = 'A different question';
+    await until(() => ui()?.querySelector('textarea'), 'Typing stayed off for the next question');
+  });
+  await check('A text-only Use word bank control also works after automatic keyboard selection', async () => {
+    const state = render(keyboard);
+    state.toggle.onclick(); // Start the fixture in bank mode before Recall sees it.
+    await until(() => state.input.isConnected, 'The keyboard was not opened automatically');
+    state.toggle.removeAttribute('data-test');
+    state.toggle.click();
+    await delay(80);
+    assert(!ui() && visible(state.options) && !state.input.isConnected, 'A text-only mode switch was ignored');
+  });
+  await check('A nested icon in a labelled mode switch reveals the bank', async () => {
+    const state = render(keyboard);
+    state.toggle.removeAttribute('data-test');
+    state.toggle.setAttribute('aria-label', 'USE WORD BANK');
+    state.toggle.firstElementChild.textContent = '';
+    await frame();
+    state.toggle.firstElementChild.click();
+    await frame();
+    assert(visible(state.options) && !ui(), 'Clicking the icon did not preserve the bank');
+  });
+  await check('The built-in keyboard is used when a lesson offers it', async () => {
+    const {root, options} = render(bank);
+    const keyboard = make('button', 'player-toggle-keyboard', 'Use keyboard');
+    let toggles = 0;
+    keyboard.onclick = () => {
+      toggles++;
+      options.remove();
+      root.append(make('textarea', 'challenge-translate-input'));
+    };
+    root.append(keyboard);
+    await delay(150);
+    assert(toggles === 1 && !ui() && root.querySelector('textarea'), 'The keyboard was not selected once');
+  });
+  await check('A delayed keyboard opens without flashing tiles or a second typing field', async () => {
+    const { root, options } = render(bank);
+    const keyboard = make('button', 'player-toggle-keyboard', 'Use keyboard');
+    let toggles = 0;
+    keyboard.onclick = () => { toggles++; };
+    root.append(keyboard);
+    await frame();
+    assert(![...options.children].some(visible), 'Tiles flashed during the switch');
+    assert(!ui() || !visible(ui().querySelector('textarea')), 'A temporary typing field appeared');
+    await frame();
+    assert(toggles === 1, 'The keyboard was not requested once');
+    const input = make('textarea', 'challenge-translate-input');
+    options.remove();
+    root.append(input);
+    await frame();
+    assert(visible(input) && !ui() && toggles === 1, 'The built-in keyboard did not take over');
+  });
+  await check('An unresponsive keyboard switch falls back to Recall', async () => {
+    const state = await start(bank, ({ root }) => {
+      root.append(make('button', 'player-toggle-keyboard', 'Use keyboard'));
+    });
+    assert(!ui().querySelector('#reveal'), 'This familiar bank has a shortcut to its answers');
+    enter(bank.correct, true);
+    await submitted(state, bank.correct);
+  });
+  await check('A labelled card sends even an incorrect choice to the lesson for marking', async () => {
+    const state = await start({ ...choice, type: 'select' });
+    enter('pane');
+    await submitted(state, 'pane');
+    assert(stage.querySelector('[data-test~="blame-incorrect"]'), 'Incorrect feedback missing');
+  });
+  const secondChat = {
+    ...chat, type: 'assist', bubble: 'C’è un mercato qui!',
+    items: ['Ah, io ho bisogno di un mandarino.', 'Sì, io ho un fratello e un figlio.'],
+    correct: 'Ah, io ho bisogno di un mandarino.'
+  };
+  for (const sample of [chat, secondChat, { ...chat, prompt: 'Completa la conversazione' }]) {
+    await check('Dialogue keeps native answers (' + sample.type + ', ' + sample.prompt + ')', async () => {
+      const state = render(sample);
+      const footer = state.next.parentElement;
+      footer.remove();
+      await frame();
+      assert([...state.options.children].every(visible), 'Replies disappeared during the transition');
+      stage.append(footer);
+      await frame();
+      assert(!ui() && visible(state.next) && [...state.options.children].every(visible),
+        'A free response replaced the dialogue');
+      state.options.children[0].click();
+      state.next.click();
+      await submitted(state, sample.correct);
+    });
+  }
+  const secondBlank = {
+    ...blank, type: 'assist', sentence: 'Sì, io ho bisogno di un mandarino. C’è un ____ lì?',
+    items: ['allora', 'negozio', 'fantastico', 'buongiorno']
+  };
+  for (const sample of [blank, secondBlank, { ...blank, prompt: 'Completa la frase' }]) {
+    await check('Missing word keeps its tiles (' + sample.type + ', ' + sample.prompt + ')', async () => {
+      const state = render(sample);
+      const keyboard = make('button', 'player-toggle-keyboard', 'Use keyboard');
+      let toggles = 0;
+      keyboard.onclick = () => { toggles++; };
+      state.root.append(keyboard);
+      const footer = state.next.parentElement;
+      footer.remove();
+      await frame();
+      assert([...state.options.children].every(visible), 'The word tiles disappeared on arrival');
+      stage.append(footer);
+      await frame();
+      await frame();
+      assert(!ui() && !toggles && visible(state.next) && [...state.options.children].every(visible),
+        'An answer field replaced the missing-word exercise');
+      const tile = state.options.children[1];
+      tile.click();
+      await frame();
+      const gap = state.root.querySelector('.gap');
+      assert(!ui() && gap.textContent === sample.correct && !state.next.disabled, 'Selection was lost');
+      gap.firstElementChild.click();
+      await frame();
+      assert(!ui() && !toggles && visible(tile) && !tile.disabled, 'Tiles disappeared after clearing the blank');
+      tile.click();
+      state.next.click();
+      await submitted(state, sample.correct);
+    });
+  }
+  await check('A missing word presented as radio buttons keeps the options', async () => {
+    const state = render({ ...blank, type: 'assist', sentence: null, prompt: 'Choose the missing word' });
+    await frame();
+    assert(!ui() && [...state.options.children].every(visible), 'Radio buttons were hidden');
+    state.options.children[1].click();
+    state.next.click();
+    await submitted(state, blank.correct);
+  });
+  await check('Reused layout keeps a placed tile and clears the previous typing controls', async () => {
+    const state = await guidedBank(bank);
+    await revealDraft(state, 'Un caffè');
+    const title = state.root.querySelector('h1');
+    title.textContent = 'Fill in the blank';
+    state.options.children[0].click();
+    await frame();
+    assert(!ui() && !state.root.querySelector('[data-recall-return]') && visible(state.options) &&
+      state.picks[0] === bank.items[0] && !state.next.disabled, 'The placed tile or controls changed');
+    state.root.querySelector('[data-test="selected-tokens"]').firstElementChild.click();
+    await frame();
+    assert(!ui() && visible(state.options), 'Clearing the blank forced typing');
+    title.textContent = 'Write this in Italian';
+    await until(() => ui()?.querySelector('textarea'), 'Recall did not resume after the blank');
+    assert(!ui().querySelector('textarea').value, 'The draft leaked into the next question');
+  });
+  for (const prompt of ['Select the correct meaning', 'CHOOSE   the right meaning of “apples”', 'Pick the meaning']) {
+    await check('Meaning recognition keeps native options (' + prompt + ')', async () => {
+      const state = render({ ...meaning, prompt });
+      const footer = state.next.parentElement;
+      footer.remove();
+      await frame();
+      assert([...state.options.children].every(visible), 'Options disappeared while Check loaded');
+      stage.append(footer);
+      await frame();
+      assert(!ui() && visible(state.next) && [...state.options.children].every(visible),
+        'The recognition exercise switched to typing');
+      state.options.children[1].click();
+      await frame();
+      assert(!ui() && !state.next.disabled && !state.submissions.length, 'The manual choice was interrupted');
+      state.next.click();
+      await submitted(state, 'mele');
+    });
+  }
+  await check('Only a visible meaning instruction changes a translation exercise', async () => {
+    const state = await start(choice, ({ root }) => {
+      const instruction = make('div', 'challenge-instruction', 'Select the correct meaning');
+      instruction.hidden = true;
+      root.prepend(instruction);
+    });
+    const instruction = state.root.querySelector('[data-test="challenge-instruction"]');
+    instruction.hidden = false;
+    await frame();
+    assert(!ui() && [...state.options.children].every(visible), 'A newly visible instruction was ignored');
+    instruction.hidden = true;
+    await until(() => ui()?.querySelector('textarea'), 'A hidden instruction suppressed translation practice');
+    enter('acqua');
+    await submitted(state, choice.correct);
+  });
+  await check('A two-option translation still uses Recall', async () => {
+    const state = await start({ ...choice, items: ['acqua', 'pane'] });
+    enter('acqua');
+    await submitted(state, 'acqua');
+  });
+  for (const badge of [true, false]) {
+    await check(badge ? 'A NEW WORD badge leaves cards alone' : 'Picture introductions keep their choices', async () => {
+      const state = render(badge ? { ...tomato, prompt: 'Select the tomato' } : tomato);
+      if (badge) state.root.prepend(make('span', '', 'NEW WORD'));
+      for (const card of state.options.children) card.prepend(make('img'));
+      const footer = state.next.parentElement;
+      footer.remove();
+      await frame();
+      assert([...state.options.children].every(visible), 'The new cards flashed off');
+      stage.append(footer);
+      await frame();
+      assert(!ui() && [...state.options.children].every(visible) && visible(state.next),
+        'Recall replaced the new cards or the Check button');
+      state.options.children[1].click();
+      state.next.click();
+      await submitted(state, 'pomodoro');
+    });
+  }
+  function librarySentence() {
+    const state = render(library);
+    state.root.querySelector('h1').textContent = 'Write this in English';
+    const term = make('span', '', 'biblioteca');
+    term.style.textDecorationLine = 'underline';
+    state.root.querySelector('[data-test="hint-sentence"]').replaceChildren('In una ', term);
+    for (const tile of state.options.children) tile.querySelector('span').lang = 'en';
+    return { ...state, term };
+  }
+  await check('An ordinary hint underline keeps the translation bank hidden', async () => {
+    const state = librarySentence();
+    state.options.children[1].style.color = 'rgb(206, 130, 255)';
+    await frame();
+    assert(ui() && ![...state.options.children].some(visible), 'The familiar bank gave away the answer');
+    enter('In a cinema.');
+    await frame();
+    assert(!ui().querySelector('#reveal') && ![...state.options.children].some(visible) &&
+      !state.picks.length && !state.submissions.length, 'An unavailable wording gave away the tiles');
+    enter('In a library.', true);
+    await submitted(state, 'in a library');
+  });
+  await check('A single new term stays in the original tile exercise', async () => {
+    const { root, options } = render({ ...bank, prompt: 'Tomato', items: ['pomodoro', 'pane'] });
+    root.prepend(make('span', '', 'NEW WORD'));
+    await frame();
+    assert(!ui() && [...options.children].every(visible), 'A new word required guessing');
+  });
+  await check('Purple text and a grammar badge can each introduce a sentence', async () => {
+    for (const badge of [false, true]) {
+      const state = librarySentence();
+      state.term.style.textDecorationLine = 'none';
+      if (badge) state.root.prepend(make('span', '', 'NEW GRAMMAR'));
+      else {
+        state.term.style.color = 'rgb(165, 104, 204)';
+        state.term.style.fontWeight = '700';
+      }
+      await frame();
+      assert(ui() && [...state.options.children].every(visible), 'Missing tiles on a marked sentence');
+    }
+  });
+  await check('A purple underlined term keeps tiles visible while typing', async () => {
+    const state = librarySentence();
+    state.term.style.color = 'rgb(206, 130, 255)';
+    const keyboard = make('button', 'player-toggle-keyboard', 'Use keyboard');
+    let toggles = 0;
+    keyboard.onclick = () => { toggles++; };
+    state.root.append(keyboard);
+    await frame();
+    assert(!toggles && ui() && visible(ui().querySelector('textarea')) && [...state.options.children].every(visible),
+      'The new term did not show typing and tiles together');
+    enter('In a library.', true);
+    await submitted(state, 'in a library');
+  });
+  await check('A NEW WORD sentence also accepts manual tile selection', async () => {
+    const state = librarySentence();
+    state.root.prepend(make('span', '', 'New word'));
+    await frame();
+    assert(ui() && [...state.options.children].every(visible), 'The new word bank was hidden');
+    ui().querySelector('#reveal').click();
+    state.options.children[2].click();
+    await frame();
+    assert(visible(state.next) && !state.next.disabled && !state.submissions.length,
+      'Recall interrupted the manual selection');
+    state.options.children[0].click();
+    state.options.children[1].click();
+    state.next.click();
+    await submitted(state, 'in a library');
+  });
+  async function guidedBank(sample, lang = 'it') {
+    const state = render(sample);
+    state.root.prepend(make('span', '', 'NEW WORD'));
+    for (const tile of state.options.children) tile.querySelector('span').lang = lang;
+    await frame();
+    assert(ui() && visible(state.options), 'Missing guided typing or tiles');
+    return state;
+  }
+  await check('Typing and a tile can complete the same answer in one Check', async () => {
+    const state = await guidedBank({
+      type: 'translate', prompt: 'un cetriolo', items: ['study', 'cucumber', 'tomato', 'a'], correct: 'a cucumber'
+    }, 'en');
+    const input = edit('a');
+    state.options.children[1].querySelector('span').click();
+    await frame();
+    assert(input.value === 'a cucumber' && !state.picks.length && !state.submissions.length &&
+      ui().activeElement === input, 'A tile did not edit the current draft');
+    ui().querySelector('#check').click();
+    await submitted(state, 'a cucumber');
+  });
+  await check('A tile replaces the selected word and typing can continue', async () => {
+    const state = await guidedBank(bank);
+    const input = edit('Un tea');
+    input.setSelectionRange(3, 6);
+    state.options.children[3].click();
+    assert(input.value === 'Un caffè' && input.selectionStart === 8, 'The selection was not replaced');
+    enter(input.value + ' per favore', true);
+    await submitted(state, bank.correct);
+  });
+  await check('Guided tiles can start a draft in a compact script', async () => {
+    const state = await guidedBank({
+      type: 'translate', prompt: 'I like tea', items: ['茶', '好き', 'お', 'が'], correct: 'お 茶 が 好き'
+    }, 'ja');
+    state.options.children[2].click();
+    state.options.children[0].click();
+    const value = ui().querySelector('textarea').value;
+    assert(value === 'お茶' && !state.picks.length, 'Unexpected selections or spaces');
+    enter(value + 'が好き', true);
+    await submitted(state, 'お 茶 が 好き');
+  });
+  const berries = {
+    type: 'translate', prompt: 'Mirtilli o fragole?',
+    items: ['even', 'strawberries', 'Blueberries', 'or', 'now'], correct: 'Blueberries or strawberries'
+  };
+  for (const dark of [true, false]) {
+    await check('Both typing controls use the lesson tile style (' + (dark ? 'dark' : 'light') + ')', async () => {
+      const { root, options } = render(berries);
+      root.prepend(make('span', '', 'NEW WORD'));
+      const sample = options.children[0];
+      Object.assign(sample.style, {
+        borderTopWidth: '2px', borderBottomWidth: '4px', borderTopLeftRadius: '13px',
+        borderTopColor: dark ? 'rgb(55, 70, 79)' : 'rgb(220, 225, 230)', minHeight: '50px'
+      });
+      const label = sample.querySelector('span');
+      Object.assign(label.style, {
+        fontFamily: 'Verdana', fontSize: '19px', fontWeight: '500',
+        color: dark ? 'rgb(240, 245, 250)' : 'rgb(40, 50, 60)'
+      });
+      await frame();
+      assert(root.querySelector('[data-recall]').hasAttribute('data-recall-dark') === dark, 'Incorrect theme');
+      function compare(control) {
+        const css = getComputedStyle(control);
+        for (const key of ['fontFamily', 'fontSize', 'fontWeight', 'color']) {
+          assert(css[key] === getComputedStyle(label)[key], 'Incorrect ' + key);
+        }
+        assert(css.borderBottomWidth === '4px' && control.style.borderColor === sample.style.borderTopColor &&
+          control.style.borderRadius === '13px', 'Tile edge differs');
+        assert(!control.hasAttribute('data-test') && !control.textContent.includes('even'), 'Copied a tile');
+      }
+      const show = ui().querySelector('#reveal');
+      compare(show);
+      show.click();
+      await frame();
+      const back = root.querySelector('[data-recall-return]');
+      compare(back);
+      back.click();
+      await frame();
+      compare(ui().querySelector('#reveal'));
+    });
+  }
+  for (const width of [600, 320]) {
+    await check('A spelling error leaves all berry tiles in place at ' + width + ' px', async () => {
+      const state = render(berries);
+      const { root, options } = state;
+      root.style.maxWidth = width + 'px';
+      root.querySelector('h1').textContent = 'Write this in English';
+      root.prepend(make('span', '', 'NEW WORD'));
+      const lines = make('div');
+      lines.className = 'answer-lines';
+      options.before(lines);
+      for (const tile of options.children) tile.querySelector('span').lang = 'en';
+      await frame();
+      const field = ui().querySelector('textarea');
+      const message = ui().querySelector('#message');
+      const tile = options.children[1];
+      const geometry = () => [lines, options, ...options.children, field, message, root, state.next]
+        .flatMap(el => {
+          const box = el.getBoundingClientRect();
+          return [box.top, box.left, box.width, box.height];
+        });
+      const initial = geometry();
+      const unchanged = () => geometry().every((value, i) => Math.abs(value - initial[i]) <= 1);
+      const bad = 'Blueberries or strdsadasawberries';
+      enter(bad);
+      await frame();
+      assert(field.value === bad && field.getAttribute('aria-invalid') === 'true' &&
+        message.textContent.length > 0 && message.textContent.length <= 32, 'Unexpected spelling feedback');
+      assert(unchanged() && [...options.children].every(visible), 'Feedback moved or concealed the bank');
+      assert(!state.picks.length && !state.submissions.length, 'Invalid spelling triggered a submission');
+      field.setSelectionRange('Blueberries or '.length, bad.length);
+      tile.click();
+      await frame();
+      assert(!message.textContent && field.value === berries.correct && unchanged(),
+        'A tile could not replace the misspelling without a layout shift');
+      ui().querySelector('#check').click();
+      await submitted(state, berries.correct);
+    });
+  }
+  await check('One Enter selects grapefruit for grapefruits in a new-word question', async () => {
+    const correct = 'Do you need mandarins or grapefruit';
+    const { root, options, ...state } = render({
+      type: 'translate', prompt: 'Hai bisogno di mandarini o pompelmi?',
+      items: ['now', 'grapefruit', 'Do', 'or', 'English', 'mandarins', 'you', 'need'], correct
+    });
+    root.prepend(make('span', '', 'NEW WORD'));
+    root.querySelector('h1').textContent = 'Write this in English';
+    for (const tile of options.children) tile.querySelector('span').lang = 'en';
+    await frame();
+    assert(ui() && [...options.children].every(visible), 'The new term lost its choices');
+    enter('Do you need mandarins or grapefruits?', true);
+    await submitted(state, correct);
+    assert(state.picks.join(' ') === correct, 'The wrong tiles were selected');
+    assert(!root.querySelector('[data-recall-note]'), 'A valid alternative plural was labelled as singular');
+  });
+  const notice = root => root.querySelector('[data-recall-note]')?.shadowRoot?.querySelector('[role="status"]');
+  const fruit = {
+    type: 'translate', prompt: 'Certo, ci sono fragole!',
+    items: ['strawberries', 'are', 'you', 'there', 'any', 'Sure'], correct: 'Sure there are strawberries'
+  };
+  function englishBank({ root, options }) {
+    root.querySelector('h1').textContent = 'Write this in English';
+    for (const tile of options.children) tile.querySelector('span').lang = 'en';
+  }
+  await check('A duplicated letter is corrected once and shown with the result', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'una fragola',
+      items: ['of course', 'strawberry', 'a', 'now'], correct: 'a strawberry'
+    }, englishBank);
+    enter('A strawberryy', true);
+    await submitted(state, 'a strawberry');
+    assert(notice(state.root)?.textContent.includes('“strawberryy” to “strawberry”'), 'Missing spelling note');
+  });
+  await check('An unavailable noun never triggers Skip by default', async () => {
+    let skipped = false;
+    const state = await start({ type: 'translate', prompt: 'una pera', items: ['a', 'pear'], correct: 'a pear' },
+      sample => {
+        englishBank(sample);
+        const skip = make('button', 'player-skip', 'Skip');
+        skip.onclick = () => { skipped = true; };
+        sample.next.before(skip);
+      });
+    enter('a tomato', true);
+    await frame();
+    assert(!skipped && !state.picks.length && !state.submissions.length, 'The lesson changed');
+    enter('a pear');
+    await submitted(state, 'a pear');
+  });
+  for (const [draft, explain] of [
+    ["Of course, there's strawberries", true], ['Sure, there’s strawberries!', true],
+    ['Certainly, there are strawberries.', false], ['Of course, there’re strawberries!', false]
+  ]) {
+    await check('One Enter matches “' + draft + '” and explains only a verb change', async () => {
+      const state = await start(fruit, englishBank);
+      enter(draft, true);
+      await submitted(state, fruit.correct);
+      assert(state.picks.join(' ') === fruit.correct, 'The wrong tiles were selected');
+      const note = notice(state.root);
+      assert(explain ? note?.textContent.includes('“there are”') && note.textContent.includes('plural') : !note,
+        'Unexpected agreement feedback');
+      stage.querySelector('[data-test~="blame"]').remove();
+      await frame();
+      assert(!notice(state.root), 'Agreement feedback carried over');
+    });
+  }
+  await check('Competing replies leave the answer in the field', async () => {
+    const state = await start({ ...fruit, items: [...fruit.items, 'Certainly'] }, englishBank);
+    const draft = 'Of course, there are strawberries.';
+    enter(draft);
+    await frame();
+    assert(ui().querySelector('textarea').value === draft && !state.picks.length && !state.submissions.length,
+      'Recall guessed between acknowledgements');
+  });
+  for (const [lang, draft, other, from, to] of [
+    ['it', 'mela', 'mele', 'singular', 'plural'], ['en', 'apples', 'apple', 'plural', 'singular']
+  ]) {
+    await check('A ' + from + ' typed choice can match the ' + to + ' and explain the change', async () => {
+      const state = await start({ ...choice, items: ['coffee', other, 'tea'], correct: other }, ({ options }) => {
+        for (const item of options.children) item.querySelector('span').lang = lang;
+      });
+      edit(draft);
+      assert(!notice(state.root), 'A number hint appeared before Check');
+      enter(draft, true);
+      await submitted(state, other);
+      const note = notice(state.root);
+      assert(note && note.textContent.includes('“' + draft + '” (' + from + ')') &&
+        note.textContent.includes('“' + other + '” (' + to + ')'), 'Number feedback missing or reversed');
+      stage.querySelector('[data-test~="blame"]').remove();
+      state.next.disabled = true;
+      await frame();
+      assert(!notice(state.root), 'The note remained after feedback');
+    });
+  }
+  await check('Number feedback also works on an assembled word bank', async () => {
+    const state = await start({ ...bank, items: ['apples', 'the', 'tomato'], correct: 'the apples' }, ({ options }) => {
+      for (const tile of options.children) tile.querySelector('span').lang = 'en';
+    });
+    enter('the apple');
+    await submitted(state, 'the apples');
+    assert(notice(state.root)?.textContent.includes('“apples” (plural)'), 'No word-bank number note');
+  });
+  await check('When both forms exist Recall keeps the typed answer, even if incorrect', async () => {
+    const state = await start({ ...choice, items: ['mele', 'mela', 'pane'], correct: 'mele' });
+    enter('mela');
+    await submitted(state, 'mela');
+    assert(!notice(state.root) && stage.querySelector('[data-test~="blame-incorrect"]'), 'The exact answer was changed');
+  });
+  for (const lang of ['en', 'it']) {
+    await check('Guided typing leaves the answer lines and tile layout intact (' + lang + ')', async () => {
+      const correct = lang === 'en' ? 'a grapefruit' : 'un pompelmo';
+      const state = render({
+        type: 'translate', prompt: lang === 'en' ? 'un pompelmo' : 'a grapefruit',
+        items: lang === 'en' ? ['then', 'a', 'grapefruit', 'three'] : ['un', 'pompelmo', 'tre'],
+        correct
+      });
+      const { root, options } = state;
+      root.prepend(make('span', '', 'NEW WORD'));
+      if (lang === 'en') root.querySelector('h1').textContent = 'Write this in English';
+      for (const tile of options.children) tile.querySelector('span').lang = lang;
+      const selected = root.querySelector('[data-test="selected-tokens"]');
+      const answer = make('div');
+      const measured = make('div');
+      const lines = make('div');
+      lines.className = 'answer-lines';
+      measured.append(options);
+      answer.append(lines, selected, measured);
+      root.append(answer);
+      await frame();
+      const host = root.querySelector('[data-recall]');
+      assert(host && host.parentElement === root && root.lastElementChild === host,
+        'The typing panel entered the measured answer area');
+      assert(!answer.contains(host) && visible(selected) && visible(options), 'The native layout changed');
+      const top = options.getBoundingClientRect().top;
+      const height = root.getBoundingClientRect().height;
+      edit('draft');
+      ui().querySelector('#reveal').click();
+      await frame();
+      const back = root.querySelector('[data-recall-return]');
+      assert(back && visible(back) && !answer.contains(back), 'The return control moved into the bank');
+      assert(Math.abs(options.getBoundingClientRect().top - top) <= 1 &&
+        Math.abs(root.getBoundingClientRect().height - height) <= 1, 'Switching to tiles moved the layout');
+      back.click();
+      await frame();
+      assert(!root.querySelector('[data-recall-slot]') && ui().querySelector('textarea').value === 'draft',
+        'The return slot stayed behind or the draft was lost');
+      assert(Math.abs(options.getBoundingClientRect().top - top) <= 1 &&
+        Math.abs(root.getBoundingClientRect().height - height) <= 1, 'Returning to typing moved the layout');
+      enter(correct, true);
+      await submitted(state, correct);
+    });
+  }
+  await check('Manual tiles preserve a guided draft when Check enables one frame late', async () => {
+    const state = librarySentence();
+    state.root.prepend(make('span', '', 'New word'));
+    await frame();
+    edit('In a lib');
+    ui().querySelector('#reveal').click();
+    state.options.children[2].click();
+    state.next.disabled = true;
+    await frame();
+    state.next.disabled = false;
+    await frame();
+    const selected = state.root.querySelector('[data-test="selected-tokens"] button');
+    assert(selected && visible(selected) && visible(state.next), 'The manual selection stayed hidden');
+    selected.click();
+    await frame();
+    const back = state.root.querySelector('[data-recall-return]');
+    assert(back && visible(back) && !back.disabled, 'The learner could not return to typing');
+    back.click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === 'In a lib' && [...state.options.children].every(visible),
+      'The draft or guided tiles were lost');
+    assert(!state.picks.length && !state.submissions.length, 'Returning selected or submitted an answer');
+  });
+  await check('A late badge reveals only the marked question on a reused page', async () => {
+    const state = await start(bank);
+    const badge = make('span', '', 'NEW WORD');
+    state.root.prepend(badge);
+    await frame();
+    assert(ui() && [...state.options.children].every(visible), 'The late marker was ignored');
+    badge.remove();
+    state.root.querySelector('[data-test="hint-sentence"]').textContent = 'A coffee';
+    await frame();
+    assert(ui() && ![...state.options.children].some(visible), 'The next bank remained visible');
+  });
+  async function revealDraft(state, draft) {
+    edit(draft);
+    ui().querySelector('#reveal').click();
+    await frame();
+    const back = state.root.querySelector('[data-recall-return]');
+    assert(!ui() && [...state.options.children].every(visible), 'Choices stayed hidden');
+    assert(back && visible(back), 'The return button was missing');
+    assert(!state.picks.length && !state.submissions.length, 'An option was selected');
+    return back;
+  }
+  for (const [sample, name] of [[bank, 'Guided word bank'], [choice, 'Multiple choice']]) {
+    const prepare = sample === bank ? guidedBank : start;
+    await check(name + ' restores the draft after showing choices', async () => {
+      const state = await prepare(sample);
+      const back = await revealDraft(state, sample.correct);
+      back.click();
+      await frame();
+      assert(ui()?.querySelector('textarea').value === sample.correct, 'The draft was lost');
+      assert(!stage.querySelector('[data-recall-return]') && [...state.options.children].every(el =>
+        visible(el) === (sample === bank)), 'The original mode did not return');
+      assert(!state.picks.length && !state.submissions.length, 'Returning submitted the draft');
+    });
+    await check(name + ' preserves a manual selection after revealing choices', async () => {
+      const state = await prepare(sample);
+      const back = await revealDraft(state, sample.correct);
+      state.options.children[0].click();
+      back.click();
+      await frame();
+      assert(state.picks.length === 1 && state.picks[0] === sample.items[0] && !state.submissions.length,
+        'Returning erased or submitted the manual selection');
+      assert(!ui() && visible(state.next) && !state.next.disabled, 'Manual checking was blocked');
+    });
+  }
+  await check('A new question discards the return button and draft', async () => {
+    const state = await start(choice);
+    await revealDraft(state, 'acqua');
+    state.root.querySelector('h1').textContent = 'How do you say “milk” in Italian?';
+    await until(() => ui()?.querySelector('textarea'), 'The new question did not enter typing mode');
+    assert(!ui().querySelector('textarea').value && !stage.querySelector('[data-recall-return]'),
+      'The previous draft or button survived the new question');
+  });
+  await check('A partial transfer never triggers Check', async () => {
+    const state = await start(bank, ({ options }) => {
+      options.children[3].onclick = () => {};
+    });
+    enter('un caffè per favore');
+    await until(() => !ui(), 'Did not return to the lesson controls');
+    assert(!state.submissions.length && state.picks.length === 1 && visible(state.next),
+      'Incomplete answer was submitted or hidden');
+  });
+  await check('Changing the question during selection cannot submit the next answer', async () => {
+    let replacement;
+    const state = await start(bank, ({options}) => {
+      options.children[2].onclick = () => { replacement = render(choice); };
+    });
+    enter(bank.correct);
+    await delay(120);
+    assert(replacement && !replacement.submissions.length && !state.submissions.length && ui(),
+      'The question change was not handled');
+  });
+  await check('A question with an existing answer stays untouched', async () => {
+    const state = render(bank);
+    state.options.children[0].click();
+    await delay(80);
+    assert(!ui() && state.picks.length === 1 && !state.submissions.length, 'Existing selection was changed');
+  });
+  for (const [type, name] of [['native', 'Existing typing field'], ['match', 'Matching exercise']]) {
+    await check(name + ' remains unchanged', async () => {
+      const { root } = render({ ...bank, type });
+      await frame();
+      assert([...root.querySelectorAll('button,textarea')].every(visible), 'The original controls flashed off');
+      await delay(180);
+      assert(!ui(), 'A second interface was added');
+    });
+  }
+
+  stage.setAttribute('aria-busy', 'false');
+  if (results) {
+    summary.textContent = (results.children.length - failures) + ' of ' + results.children.length + ' offline checks passed';
+    summary.className = failures ? 'failed' : 'passed';
+    summary.parentElement.open = !!failures;
+  }
+  const examples = { intro: tomato, guided: library, review: library, bank, choice, chat, blank, keyboard, meaning, article };
+  const ids = Object.keys(examples);
+  function practise(id) {
+    for (const key of ids) document.getElementById(key).setAttribute('aria-pressed', String(id === key));
+    const sample = examples[id];
+    const { root, options } = render(sample, () => practise(ids[(ids.indexOf(id) + 1) % ids.length]));
+    if (id === 'intro' || id === 'guided') {
+      const badge = make('span', '', 'NEW WORD');
+      badge.className = 'intro';
+      root.prepend(badge);
+    }
+    if (sample === tomato) {
+      options.classList.add('cards');
+      [...options.children].forEach((option, i) => {
+        const icon = make('span', '', i === 1 ? '🍅' : '');
+        icon.className = ['picture flag it', 'picture', 'picture flag es'][i];
+        icon.setAttribute('aria-hidden', 'true');
+        option.prepend(icon);
+      });
+    } else if (sample === library || sample === article) {
+      root.querySelector('h1').textContent = 'Write this in English';
+      for (const tile of options.children) tile.querySelector('span').lang = 'en';
+      if (id === 'guided') {
+        root.querySelector('.prompt').replaceChildren('In una ', make('strong', '', 'biblioteca'));
+      }
+    }
+  }
+  for (const id of ids) {
+    const button = document.getElementById(id);
+    button.disabled = false;
+    button.onclick = () => practise(id);
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.repeat || event.isComposing || event.defaultPrevented) return;
+    if (event.target !== document.body || !stage.querySelector('[data-test~="blame"]')) return;
+    event.preventDefault();
+    stage.querySelector('[data-test="player-next"]').click();
+  });
+  practise('intro');
+})();

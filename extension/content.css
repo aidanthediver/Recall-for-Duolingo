@@ -1,0 +1,48 @@
+/* Keep the incoming layout measurable until its final controls are in place. */
+[data-recall-pending] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+[data-recall-pending] :is(button, [role="radio"], [data-test="word-bank"]) {
+  visibility: hidden !important;
+}
+/* Remove only the controls replaced by the current question's typing field. */
+[data-recall-hide] { display: none !important; }
+[data-recall-footer] { visibility: hidden !important; pointer-events: none !important; }
+[data-recall], [data-recall-slot] {
+  display: block !important;
+  clear: both;
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  grid-column: 1 / -1;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  margin: 12px auto;
+}
+[data-recall-slot] { display: grid !important; place-items: center; }
+[data-recall-slot] > [data-recall-return] { margin: 0; }
+[data-recall-return] {
+  display: block;
+  box-sizing: border-box;
+  appearance: none;
+  min-height: 50px;
+  max-width: 100%;
+  margin: 12px auto;
+  padding: 5px 16px;
+  border: 2px solid #e5e5e5;
+  border-bottom-width: 4px;
+  border-radius: 12px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+}
+[data-recall-return]:disabled { opacity: .65; cursor: default; }
+[data-recall-return]:enabled:hover { filter: brightness(1.08); }
+[data-recall-return]:enabled:active { transform: translateY(2px); box-shadow: none !important; }
+[data-recall-return]:focus-visible { outline: 3px solid #168baa; outline-offset: 3px; }
