@@ -338,7 +338,7 @@
     if (!bank && (labels.every((v, i) => v === String(i + 1)) || new Set(labels).size !== labels.length)) return null;
     const heading = clean(root.querySelector(HEADER)?.textContent || '');
     const lang = (items[0].getAttribute('lang') || items[0].querySelector('[lang]')?.getAttribute('lang') ||
-      bank?.getAttribute('lang') || headingLanguage(heading)).trim();
+      bank?.getAttribute('lang') || headingLanguage(heading)).trim().replaceAll('_', '-');
     const prompt = promptKey(root);
     return { root, bank, items, labels, lang, prompt, guided,
       key: JSON.stringify([prompt, !!bank, labels]) };
@@ -915,7 +915,11 @@
     let indices;
     if (s.bank) {
       const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
-      indices = RecallMatch.matchBank(draft, s.labels, s.lang);
+      // A tile (often a place name) can carry the source language. Use the
+      // explicit target for matching without relaxing strict grading checks.
+      const target = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
+      const matchLang = target === 'en' ? 'en' : s.lang;
+      indices = RecallMatch.matchBank(draft, s.labels, matchLang);
       let spaced;
       if (!indices) {
         // CSS can space adjacent spans without a space in the DOM. Try
@@ -923,7 +927,7 @@
         const parts = fresh.items.map((el, i) => label(el, i, true, true));
         if (parts.some((text, i) => text !== s.labels[i])) {
           spaced = parts;
-          indices = RecallMatch.matchBank(draft, spaced, s.lang);
+          indices = RecallMatch.matchBank(draft, spaced, matchLang);
           if (indices) matchedLabels = spaced;
         }
       }
