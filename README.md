@@ -4,9 +4,9 @@ Practise recalling translations before seeing the word bank on Duolingo’s desk
 
 ## Install
 
-1. On GitHub, choose **Code → Download ZIP**. Extract it into a permanent folder.
+1. Download the versioned extension ZIP from [Releases](https://github.com/aidanthediver/Recall-for-Duolingo/releases) and extract it into a permanent folder. For a source checkout, use its `extension` folder.
 2. Open `brave://extensions` or `chrome://extensions`. Enable **Developer mode**.
-3. Choose **Load unpacked** and select the `extension` folder containing `manifest.json`.
+3. Choose **Load unpacked** and select the folder containing `manifest.json`.
 4. Finish any active lesson, then refresh Duolingo.
 
 ## Use
