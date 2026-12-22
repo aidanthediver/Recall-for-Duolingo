@@ -618,7 +618,6 @@
     if (reserved > 0) s.host.style.minHeight = 'min(40vh, ' + reserved + 'px)';
     if (anchor) anchor.before(s.host);
     else s.root.append(s.host);
-    s.editorParent = s.host.parentElement;
   }
 
   function stylePanel(shadow) {
@@ -1115,9 +1114,10 @@
       return;
     }
     reviewCorrection(root);
-    // A new answer wrapper may replace the original panel during grading.
-    if (current?.submitted && current.root === root && current.editorParent &&
-        !current.editorParent.isConnected && current.prompt === promptKey(root) &&
+    // Grading can replace the wrapper or just its children. Restore the
+    // existing field only for the same question with a remaining answer area.
+    if (current?.submitted && current.root === root && !current.host.isConnected &&
+        current.prompt === promptKey(root) && root.querySelector(ANSWER + ',' + TILE) &&
         !all(root, NATIVE).some(visible)) placeEditor(current);
     // Keep the typed answer in place during positive feedback. Duolingo
     // owns Continue and all grading. Restore its correction UI on errors.
