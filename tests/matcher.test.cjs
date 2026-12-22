@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, reviewWord
+  matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, reviewWord, languageKey
 } = require('../extension/matcher.js');
 
 test('matches the whole choice, preserving the original index', () => {
@@ -725,4 +725,16 @@ test('a review hint declines conflicting positions, repeats and incomplete evide
   assert.equal(reviewWord('...', ['cat'], 'en', true), null);
   assert.equal(reviewWord('x'.repeat(501), ['cat'], 'en', true), null);
   assert.equal(reviewWord('hello', [null], 'en', true), null);
+});
+
+test('a numeral in one language can be a noun in another', () => {
+  assert.deepEqual(typoMatch('un fourr', ['un', 'four'], 'fr', true),
+    { indices: [0, 1], from: 'fourr', to: 'four' });
+  assert.equal(typoMatch('fourr', ['four'], 'en', true), null);
+  assert.equal(typoMatch('quattroo', ['quattro'], 'it', true), null);
+  assert.equal(typoMatch('cincoo', ['cinco'], 'es', true), null);
+});
+
+test('an unspecified language does not identify a course', () => {
+  for (const code of ['und', 'und-Latn', 'mul', 'zxx', 'mis', '']) assert.equal(languageKey(code), '');
 });

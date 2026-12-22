@@ -340,6 +340,29 @@
     return '';
   }
 
+  // A name can be tagged in the source language, and the first choice
+  // may be unlabelled. Use the whole set of answers for keyboard layout.
+  function answerLanguage(root, bank, items) {
+    const tags = new Set();
+    const groups = bank ? [bank, ...items.filter(item => !bank.contains(item))] : items;
+    for (const group of groups) {
+      for (const node of [group, ...all(group, '[lang]')]) {
+        const tag = node.getAttribute('lang')?.trim().replaceAll('_', '-');
+        if (tag) tags.add(RecallMatch.languageKey(tag));
+      }
+    }
+    if (tags.size === 1 && !tags.has('')) return [...tags][0];
+    return headingLanguage(clean(root.querySelector(HEADER)?.textContent || ''));
+  }
+
+  // Use the explicit target in either direction. A recognised instruction
+  // naming an unknown language is insufficient evidence for grammar edits.
+  function matchingLanguage(s) {
+    const heading = clean(s.root.querySelector(HEADER)?.textContent || '');
+    return headingLanguage(heading) ||
+      (instructions.some(([, pattern]) => pattern.test(heading)) ? '' : s.lang);
+  }
+
   function descriptor(root) {
     const found = controls(root);
     if (!found) return null;
@@ -349,9 +372,7 @@
     if (labels.some(item => !item || item.length > 500)) return null;
     // Do not convert sound-only cards whose only text is a shortcut.
     if (!bank && (labels.every((v, i) => v === String(i + 1)) || new Set(labels).size !== labels.length)) return null;
-    const heading = clean(root.querySelector(HEADER)?.textContent || '');
-    const lang = (items[0].getAttribute('lang') || items[0].querySelector('[lang]')?.getAttribute('lang') ||
-      bank?.getAttribute('lang') || headingLanguage(heading)).trim().replaceAll('_', '-');
+    const lang = answerLanguage(root, bank, items);
     const prompt = promptKey(root);
     return { root, bank, items, labels, lang, prompt, guided,
       key: JSON.stringify([prompt, !!bank, labels]) };
@@ -438,7 +459,7 @@
   // Keep a rejected draft only for this question. A learner can then either
   // retype the answer or select tiles manually. Never learn just from a click.
   function rememberAttempt(s, draft) {
-    if (!settings.learning || !store?.local || (s.lang && !/^en(?:-|$)/i.test(s.lang))) return;
+    if (!settings.learning || !store?.local || s.lang !== 'en' || matchingLanguage(s) !== 'en') return;
     if (correction?.root === s.root && correction.key === s.key) return;
     forgetAttempt();
     correction = { root: s.root, prompt: s.prompt, key: s.key, labels: s.labels, lang: s.lang, draft };
@@ -538,7 +559,7 @@
   // The site disables or removes selected tiles. Reconstruct the original
   // bank, including duplicates, without clicking anything on a mode change.
   function selectionDescriptor(source, next) {
-    const { root, prompt, key, labels, lang, guided, action } = source;
+    const { root, prompt, key, labels, guided, action } = source;
     if (!labels || disabled(next) || clean(next.textContent) !== action ||
         !visible(root) || promptKey(root) !== prompt || keepChoices(root) ||
         all(document, ROOT).filter(visible).length !== 1 || all(root, NATIVE).some(visible) ||
@@ -557,6 +578,7 @@
     }
     const items = labels.map(word => groups.get(word)?.shift());
     if (items.some(el => !el)) return null;
+    const lang = answerLanguage(root, bank, items);
     const carried = selected.map(el => label(el, 0, true));
     const space = tileSpacing(lang);
     const wording = selected.map(el => label(el, 0, true, true))
@@ -785,7 +807,7 @@
     input.spellcheck = false;
     input.maxLength = 1500;
     input.dir = 'auto';
-    if (d.lang) input.lang = d.lang;
+    input.lang = d.lang;
     const actions = node('div');
     actions.className = 'actions';
     const show = node('button', d.guided ? 'Use tiles only' : d.bank ? 'Use word bank' : 'Show choices');
@@ -1047,10 +1069,9 @@
       return;
     }
     const draft = s.input.value;
-    // A tile (often a place name) can carry the source language. Use the
-    // explicit target for matching without relaxing strict grading checks.
-    const target = s.bank && headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
-    const matchLang = target === 'en' ? 'en' : s.lang;
+    // Without a clear target, keep literal matches only.
+    const matchLang = matchingLanguage(s);
+    const matchBank = matchLang ? RecallMatch.matchBank : RecallMatch.literalBank;
     let matchedLabels = s.labels;
     let phrase;
     let indices;
@@ -1061,7 +1082,7 @@
       if (indices.includes(-1)) return;
     } else if (s.bank) {
       const question = /[?？]/u.test(s.prompt) || draft.trim().endsWith('?');
-      indices = RecallMatch.matchBank(draft, s.labels, matchLang);
+      indices = matchBank(draft, s.labels, matchLang);
       let spaced;
       if (!indices) {
         // CSS can space adjacent spans without a space in the DOM. Try
@@ -1069,31 +1090,32 @@
         const parts = fresh.items.map((el, i) => label(el, i, true, true));
         if (parts.some((text, i) => text !== s.labels[i])) {
           spaced = parts;
-          indices = RecallMatch.matchBank(draft, spaced, matchLang);
+          indices = matchBank(draft, spaced, matchLang);
           if (indices) matchedLabels = spaced;
         }
       }
       // Try both readings of a split tile before substituting an acknowledgement.
-      phrase = RecallMatch.phraseMatch(draft, spaced || s.labels, s.lang);
+      phrase = matchLang && RecallMatch.phraseMatch(draft, spaced || s.labels, matchLang);
       if (phrase && (!indices || phrase.agreement)) {
         indices = phrase.indices;
         matchedLabels = spaced || s.labels;
       }
-      if (!indices || (question && /^\s*(?:i|you|we|they)\s/i.test(draft))) {
-        const grammar = RecallMatch.suggestBank(draft, s.labels, s.lang, question);
-        const learned = !indices && settings.learning &&
-          RecallLearn.suggest(draft, s.labels, s.lang, settings.edits);
+      if (matchLang === 'en' && (!indices || (question && /^\s*(?:i|you|we|they)\s/i.test(draft)))) {
+        const grammar = RecallMatch.suggestBank(draft, s.labels, matchLang, question);
+        const learned = !indices && settings.learning && s.lang === matchLang &&
+          RecallLearn.suggest(draft, s.labels, matchLang, settings.edits);
         const wording = grammar || learned;
         if (wording && !(grammar && learned && clean(grammar).toLowerCase() !== clean(learned).toLowerCase())) {
-          indices = RecallMatch.matchBank(wording, s.labels, s.lang);
+          indices = matchBank(wording, s.labels, matchLang);
         }
       }
     } else {
-      indices = RecallMatch.matchChoice(draft, s.labels, s.lang);
+      const matchChoice = matchLang ? RecallMatch.matchChoice : RecallMatch.literalChoice;
+      indices = matchChoice(draft, s.labels, matchLang);
     }
-    const number = !indices && RecallMatch.numberMatch(draft, s.labels, s.lang, !!s.bank);
+    const number = !indices && matchLang && RecallMatch.numberMatch(draft, s.labels, matchLang, !!s.bank);
     if (number) indices = number.indices;
-    const typo = !indices && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
+    const typo = !indices && matchLang && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
     const context = trusted && hintContext(s);
     const generation = settings.hintGeneration;
@@ -1108,7 +1130,7 @@
       s.input.focus({ preventScroll: true });
       return;
     }
-    const mistake = !indices && !s.carried && trusted && vocabularyMistake(s, draft);
+    const mistake = !indices && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));

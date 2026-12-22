@@ -374,6 +374,50 @@
       await submitted(state, answer);
     });
   }
+  for (const [description, heading, tags] of [
+    ['an English first tile', 'Write this in Italian', ['en', 'it', 'it']],
+    ['an English source tag on every tile', 'Write this in Italian', ['en', 'en', 'en']],
+    ['an unrecognised target', 'Write this in a new language', ['en', 'en', 'en']],
+    ['mixed tile languages', 'Translate', ['en', 'it', 'it']],
+    ['undetermined tile languages', 'Translate', ['und', 'und', 'und']],
+    ['no language tags', 'Translate', ['', '', '']]
+  ]) {
+    await check('Italian “I cani?” keeps its article with ' + description, async () => {
+      const sample = { type: 'translate', prompt: 'The dogs?', items: ['do', 'i', 'cani'], correct: 'i cani' };
+      const state = await start(sample, ({ root, options }) => {
+        root.querySelector('h1').textContent = heading;
+        tags.forEach((tag, i) => { options.children[i].querySelector('span').lang = tag; });
+      });
+      enter('I cani?', true);
+      await submitted(state, sample.correct);
+    });
+  }
+  await check('The remaining tags identify English when the first tile has no language', async () => {
+    const sample = { type: 'translate', prompt: 'Sono qui.', items: ['here', 'I', 'am'], correct: 'I am here' };
+    const state = await start(sample, ({ root, options }) => {
+      root.querySelector('h1').textContent = 'Translate';
+      options.children[0].querySelector('span').removeAttribute('lang');
+      options.children[1].querySelector('span').lang = 'en-GB';
+      options.children[2].querySelector('span').lang = 'en_US';
+    });
+    enter('im here', true);
+    await submitted(state, sample.correct);
+  });
+  for (const type of ['translate', 'assist']) {
+    await check('Conflicting language tags allow only literal answers (' + type + ')', async () => {
+      const items = type === 'translate' ? ['I', 'am', 'here'] : ['I am here', 'I am there'];
+      const sample = { type, prompt: 'Sono qui.', items, correct: 'I am here' };
+      const state = await start(sample, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Translate';
+        options.children[0].querySelector('span').lang = 'en';
+      });
+      enter('I’m here', true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'An uncertain contraction selected an answer');
+      enter('I am here', true);
+      await submitted(state, sample.correct);
+    });
+  }
   await check('Turkish Shift uses the dotted capital I', async () => {
     const state = await start(bank, ({ options }) => {
       for (const tile of options.children) tile.querySelector('span').lang = 'tr';
@@ -987,6 +1031,7 @@
   async function guidedBank(sample, lang = 'it') {
     const state = render(sample);
     state.root.prepend(make('span', '', 'NEW WORD'));
+    if (lang === 'en') state.root.querySelector('h1').textContent = 'Write this in English';
     for (const tile of state.options.children) tile.querySelector('span').lang = lang;
     await frame();
     assert(ui() && visible(state.options), 'Missing guided typing or tiles');
@@ -1244,9 +1289,7 @@
     });
   }
   await check('Number feedback also works on an assembled word bank', async () => {
-    const state = await start({ ...bank, items: ['apples', 'the', 'tomato'], correct: 'the apples' }, ({ options }) => {
-      for (const tile of options.children) tile.querySelector('span').lang = 'en';
-    });
+    const state = await start({ ...bank, items: ['apples', 'the', 'tomato'], correct: 'the apples' }, englishBank);
     enter('the apple');
     await submitted(state, 'the apples');
     assert(notice(state.root)?.textContent.includes('“apples” (plural)'), 'No word-bank number note');
