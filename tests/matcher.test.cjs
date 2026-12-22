@@ -309,6 +309,29 @@ test('handles punctuation and apostrophe variants without losing the market tile
   assert.equal(matchBank('There’s a market', ['there', 'has', 'a', 'market']), null);
 });
 
+test('English contractions match exact words, phrase tiles and whole choices', () => {
+  const bank = ['from', 'I', 'am', 'Milan', 'No', 'Rome'];
+  for (const draft of ["No, I'm from Rome.", 'no i’m from rome', 'No, Iʼm from Rome',
+    'No, I´m from Rome', 'No, I`m from Rome', 'No, I ’ m from Rome', 'no, im from rome']) {
+    assert.deepEqual(matchBank(draft, bank, 'en-GB'), [4, 1, 2, 0, 5], draft);
+    assert.deepEqual(matchChoice(draft, ['No, I am from Milan', 'No, I am from Rome'], 'en'), [1], draft);
+  }
+  assert.deepEqual(matchBank('no, im from milan', ['No', 'I am', 'from', 'Milan'], 'en'), [0, 1, 2, 3]);
+  assert.deepEqual(matchBank('im here', ['I', '’m', 'here'], 'en'), [0, 1, 2]);
+  assert.deepEqual(matchBank('Im here', ['I', 'am', 'here', 'Im'], 'en'), [3, 2]);
+  assert.deepEqual(matchBank('theyre sure youve left', ['they', 'are', 'sure', 'you have', 'left'], 'en'),
+    [0, 1, 2, 3, 4]);
+  assert.deepEqual(matchChoice('i dont know', ['I know', 'I do not know'], 'en'), [1]);
+  assert.equal(matchBank('no im not from rome', bank, 'en'), null);
+  assert.equal(matchBank('no im from paris', bank, 'en'), null);
+  assert.equal(matchBank('im here', ['I', 'am', 'here'], 'de'), null);
+  assert.equal(matchBank('im here', ['I', 'am', 'here']), null);
+  for (const [word, expansion] of [['well', 'we will'], ['were', 'we are'], ['ill', 'I will'],
+    ['cant', 'can not'], ['wont', 'will not'], ['its', 'it is'], ['id', 'I would']]) {
+    assert.equal(matchChoice(word + ' go', [expansion + ' go'], 'en'), null);
+  }
+});
+
 test('matches several independent contractions, including negatives and split tiles', () => {
   assert.deepEqual(matchBank('I’m sure they’ll come.', ['I', 'am', 'sure', 'they will', 'come']), [0,1,2,3,4]);
   assert.deepEqual(matchBank("I don't think that's right", ['that', 'right', 'think', 'not', 'do', 'I', 'is']),

@@ -474,6 +474,28 @@
     enter('Oh, I need a mandarin!');
     await submitted(state, sample.correct);
   });
+  for (const [draft, tag, city] of [
+    ["No, I'm from Rome.", 'en', 'Rome'], ['No, I’m from Rome', 'it', 'Rome'],
+    ['no, im from milan', 'en_US', 'Milan'], ['no im from milan', '', 'Milan']
+  ]) {
+    await check('An English contraction selects separate tiles for “' + draft + '” (' + tag + ')', async () => {
+      const sample = {
+        type: 'translate', prompt: 'No, io sono di ' + (city === 'Rome' ? 'Roma' : 'Milano') + '.',
+        items: ['Rome', 'from', 'No', 'Milan', 'I', 'am'], correct: 'No I am from ' + city
+      };
+      const state = await start(sample, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Write this in English';
+        for (const tile of options.children) tile.querySelector('span').lang = tag;
+      });
+      enter('no im not from ' + city, true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'A negative was lost');
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(state.picks.length === 5 && ui().querySelector('textarea').value === draft,
+        'The contraction changed the draft or selected extra words');
+    });
+  }
   await check('A contraction matches the complete English choice', async () => {
     const sample = {
       type: 'assist', prompt: 'What does “C’è un mercato” mean?',

@@ -152,6 +152,14 @@
   pair("can't", 'cannot');
   pair('cannot', 'can not');
 
+  // Only recover an omitted apostrophe for unambiguous English spellings.
+  // In particular, keep real words such as well, were, ill, cant and wont.
+  const omitted = new Map();
+  for (const form of forms.keys()) {
+    if (/^(?:i'm|you're|they're|you'll|they'll|[a-z]+'ve|[a-z]+n't)$/.test(form) &&
+        form !== "can't" && form !== "won't") omitted.set(form.replace("'", ''), form);
+  }
+
   // Some shortened forms have two readings. A spare auxiliary in the
   // bank is not evidence of intent. Avoid unresolved participles.
   function compatible(short, long, next) {
@@ -187,7 +195,7 @@
     return plural ? raw + 's' : null;
   }
 
-  function* variants(text) {
+  function* variants(text, english) {
     const words = [...text.matchAll(/[\p{L}\p{M}\p{N}'-]+/gu)];
     for (let i = 0; i < words.length; i++) {
       const { index, 0: raw } = words[i];
@@ -204,7 +212,9 @@
         const last = words[i + n - 1];
         const end = last.index + last[0].length;
         const from = text.slice(index, end).toLowerCase();
-        for (let to of forms.get(from) || []) {
+        const restored = english && n === 1 && words.length > 1 && omitted.get(from);
+        if (restored) yield text.slice(0, index) + restored + text.slice(end);
+        for (let to of forms.get(restored || from) || []) {
           const [short, long] = from.includes("'") ? [from, to] : [to, from];
           if (!compatible(short, long, words[i + n]?.[0].toLowerCase())) continue;
           if (/^[A-Z]/.test(raw)) to = to[0].toUpperCase() + to.slice(1);
@@ -243,6 +253,7 @@
         labels.some(v => typeof v !== 'string') || labels.join(' ').length > 2500) return null;
     const draft = normalise(input);
     const tidy = draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
+      .replace(/([a-z])[`´′‛](?=(?:m|ll|d|re|s|ve|t)\b)/gi, "$1'")
       .replace(/([a-z])\s*'\s*(m|ll|d|re|s|ve|t)\b/gi, "$1'$2");
     const seen = new Set([tidy]);
     let level = [tidy];
@@ -258,7 +269,7 @@
       let result = null;
       const next = [];
       for (const value of level) {
-        for (const wording of variants(value)) {
+        for (const wording of variants(value, !!lang)) {
           if (seen.has(wording)) continue;
           if (seen.size >= 32) return null;
           seen.add(wording);
