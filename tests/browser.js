@@ -1171,6 +1171,56 @@
     await submitted(state, 'mela');
     assert(!notice(state.root) && stage.querySelector('[data-test~="blame-incorrect"]'), 'The exact answer was changed');
   });
+  await check('A clear footer keeps Skip, the mode switch and Check aligned', async () => {
+    const state = render(library);
+    englishBank(state);
+    const { next } = state;
+    const row = next.parentElement;
+    const skip = make('button', 'player-skip', 'Skip');
+    row.prepend(skip);
+    Object.assign(row.style, { position: 'relative', justifyContent: 'space-between' });
+    for (const el of [skip, next]) Object.assign(el.style, { width: '120px', height: '50px' });
+    const dock = () => row.querySelector('[data-recall-dock]');
+    const actions = () => dock().shadowRoot;
+    const rect = el => el.getBoundingClientRect();
+    const centred = el => Math.abs(rect(el).left + rect(el).right - rect(skip).right - rect(next).left) < 2;
+    await frame();
+    const show = actions().querySelector('#reveal');
+    const check = actions().querySelector('#check');
+    assert(visible(skip) && visible(show) && centred(show), 'Skip or the mode switch moved');
+    for (const key of ['left', 'top', 'width', 'height']) {
+      assert(Math.abs(rect(check)[key] - rect(next)[key]) < 1, 'Check differs in ' + key);
+    }
+    edit('in a');
+    show.click();
+    await frame();
+    const back = dock().querySelector('[data-recall-return]');
+    assert(visible(skip) && visible(next) && visible(back) && centred(back), 'The bank lost its footer');
+    assert(rect(back).width < rect(next).left - rect(skip).right, 'Blank footer space became clickable');
+    back.click();
+    await frame();
+    const field = ui().querySelector('textarea');
+    assert(field.value === 'in a' && dock(), 'The keyboard did not return with the draft');
+    const help = make('button', '', 'Help');
+    help.style.display = 'none';
+    next.before(help);
+    await frame();
+    assert(dock(), 'A hidden action displaced the controls');
+    help.style.display = '';
+    await frame();
+    assert(!dock() && visible(help) && visible(ui().querySelector('#reveal')), 'An extra action was obscured');
+    row.style.maxWidth = '320px';
+    help.remove();
+    await frame();
+    assert(!dock() && visible(skip) && visible(ui().querySelector('#check')), 'The narrow footer overlapped');
+    row.style.maxWidth = '';
+    window.dispatchEvent(new Event('resize'));
+    await frame();
+    edit('in a library');
+    actions().querySelector('#check').click();
+    await submitted(state, library.correct);
+    assert(!dock() && visible(next) && visible(field) && next.textContent === 'Continue', 'Continue was covered');
+  });
   function nestAnswer({ root, options }) {
     const selected = root.querySelector('[data-test="selected-tokens"]');
     const answer = make('div');

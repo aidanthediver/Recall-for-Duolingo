@@ -70,3 +70,21 @@
     radial-gradient(circle, currentColor 1px, transparent 1.5px) center top / 4px 4px repeat-x,
     radial-gradient(circle, currentColor 1px, transparent 1.5px) center 4px / 4px 4px repeat-x;
 }
+
+/* A zero-size origin leaves both native controls in the layout. */
+[data-recall-dock] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+[data-recall-dock] > [data-recall-keyboard] {
+  position: absolute;
+  translate: -50% 0;
+  margin: 0;
+  justify-content: center;
+  pointer-events: auto;
+}
