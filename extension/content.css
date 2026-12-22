@@ -1,5 +1,5 @@
 /* Keep the prompt and audio visible while the footer or keyboard loads. */
-[data-recall-pending] :is([data-test="word-bank"], [data-test="selected-tokens"],
+[data-recall-pending] :is([data-test="word-bank"], [data-test="selected-tokens"], [data-test$="-selected-tokens"],
   [data-test="challenge-choice-card"], [data-test="challenge-choice"],
   [data-test="challenge-judge-text"], [role="radio"]) {
   visibility: hidden !important;

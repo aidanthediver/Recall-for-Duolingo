@@ -4,6 +4,8 @@
   // Work entirely with the exercise and its normal controls. No session data,
   // private APIs, answer keys, or page-world scripts are needed.
   const BANK = '[data-test="word-bank"]';
+  const SELECTED = '[data-test="selected-tokens"],[data-test$="-selected-tokens"]';
+  const ANSWER = BANK + ',' + SELECTED;
   const ROOT = '[data-test~="challenge"]';
   const TILE = '[data-test$="challenge-tap-token"],button[data-test*="challenge-tap-token-"]:not([data-test$="-text"])';
   const TILE_TEXT = '[data-test="challenge-tap-token-text"]';
@@ -234,7 +236,7 @@
         all(root, HEADER).some(el => /^which (?:one of these|picture|image) (?:is|means|shows|represents)\b/i.test(clean(el.textContent)))) {
       return true;
     }
-    const exclude = BANK + ',' + OPTION + ',[role="radio"],[data-test="selected-tokens"],[data-recall]';
+    const exclude = ANSWER + ',' + OPTION + ',[role="radio"],[data-recall]';
     for (const el of all(root, 'span,div,strong,b,small,p,h1,h2,h3,[data-test],[aria-label]')) {
       if (el.closest(exclude)) continue;
       if (isBadge(el) && visible(el)) return true;
@@ -247,7 +249,7 @@
   }
 
   function selectedTiles(root) {
-    const area = root.querySelector('[data-test="selected-tokens"]');
+    const area = root.querySelector(SELECTED);
     return area ? tiles(area) : [];
   }
 
@@ -443,7 +445,7 @@
     if (all(document, '[data-test~="blame-incorrect"]').some(visible)) return forgetAttempt();
     // The feedback container may precede the grade by a frame.
     if (!all(document, '[data-test~="blame-correct"]').some(visible)) return;
-    const selected = root.querySelector('[data-test="selected-tokens"]');
+    const selected = root.querySelector(SELECTED);
     const answer = (selected && tiles(selected).map(el => label(el, 0, true)).join(' ')) || c.answer;
     if (!answer || !RecallMatch.matchBank(answer, c.labels, c.lang)) return forgetAttempt();
     const edit = RecallLearn.propose(c.draft, answer, c.lang);
@@ -568,22 +570,29 @@
   // Duolingo can put the ruled rows beside the selected tokens or around
   // them. Only collapse wrappers containing answer controls and decoration.
   // Never hide an ancestor shared with the prompt, audio, or footer.
+  const protectedControls = NATIVE + ',' + HEADER + ',' + SENTENCE + ',' + NEXT + ',' + MODE_BUTTON +
+    ',[data-recall],footer,[data-test="player-skip"],[data-test*="audio"],[data-test*="speaker"]';
   function answerOnly(el) {
     if (el.nodeType === Node.TEXT_NODE) return !el.textContent.trim();
     if (el.nodeType !== Node.ELEMENT_NODE) return true;
-    if (el.matches(BANK + ',[data-test="selected-tokens"]')) {
-      return !el.querySelector(NATIVE + ',' + HEADER + ',' + SENTENCE + ',' + NEXT + ',' + MODE_BUTTON);
-    }
-    return el.matches('div,span,hr') && !el.matches(HEADER + ',' + SENTENCE +
-      ',[role],[tabindex],[aria-label],[contenteditable],[data-recall]') &&
+    if (el.matches(protectedControls)) return false;
+    if (el.matches(ANSWER + ',' + TILE)) return !el.querySelector(protectedControls);
+    if (el.hasAttribute('role') && !el.matches('[role="group"],[role="list"],[role="listitem"],[role="presentation"],[role="none"]')) return false;
+    return el.matches('div,span,hr,section,ol,ul,li') && !el.matches('[tabindex],[aria-label],[contenteditable]') &&
       Array.from(el.childNodes).every(answerOnly);
   }
 
   function hideBank(s) {
-    const selected = s.root.querySelector('[data-test="selected-tokens"]');
-    const bank = s.root.querySelector(BANK);
-    for (const control of [selected, bank]) {
-      if (!control || !answerOnly(control)) continue;
+    const controls = all(s.root, ANSWER);
+    // Feedback may replace the selected area with an unmarked list of tiles.
+    if (s.busy) {
+      for (const tile of all(s.root, TILE)) {
+        if (!tile.closest(ANSWER + ',' + protectedControls)) controls.push(tile);
+      }
+    }
+    let anchor;
+    for (const control of controls) {
+      if (!answerOnly(control)) continue;
       let group = control;
       while (group.parentElement && group.parentElement !== s.root && answerOnly(group.parentElement)) {
         group = group.parentElement;
@@ -591,9 +600,25 @@
       mask(s, group);
       // Some lessons put empty ruled rows in a separate sibling.
       const rows = group.previousElementSibling;
-      if (rows && answerOnly(rows) && !rows.matches(BANK + ',[data-test="selected-tokens"]') &&
-          !rows.querySelector(BANK + ',[data-test="selected-tokens"]')) mask(s, rows);
+      if (rows && answerOnly(rows) && !rows.matches(ANSWER + ',' + TILE) && !rows.querySelector(ANSWER + ',' + TILE)) {
+        mask(s, rows);
+        anchor ||= rows;
+      }
+      anchor ||= group;
     }
+    return anchor;
+  }
+
+  function placeEditor(s) {
+    // Replace the answer area in the same slot. Appending at the end of
+    // the challenge leaves a gap when a shared wrapper reserves space.
+    const height = s.root.getBoundingClientRect().height;
+    const anchor = hideBank(s);
+    const reserved = height - s.root.getBoundingClientRect().height;
+    if (reserved > 0) s.host.style.minHeight = 'min(40vh, ' + reserved + 'px)';
+    if (anchor) anchor.before(s.host);
+    else s.root.append(s.host);
+    s.editorParent = s.host.parentElement;
   }
 
   function stylePanel(shadow) {
@@ -699,7 +724,14 @@
     input.placeholder = d.guided ? 'Type or click a tile…' : target ? 'Type in ' + target : 'Type your answer…';
     if (d.bank) Object.assign(input.style, controls.field);
     input.setAttribute('aria-label', 'Your answer');
-    input.setAttribute('aria-describedby', 'message');
+    input.setAttribute('aria-describedby', d.guided ? 'message' : 'kind message');
+    if (!d.guided) {
+      // A short label on the border distinguishes converted exercises
+      // without disclosing any word or pushing the field down.
+      const kind = node('span', d.bank ? 'Word bank' : 'Multiple choice');
+      kind.id = 'kind';
+      panel.append(kind);
+    }
     input.setAttribute('autocomplete', 'off');
     input.setAttribute('autocorrect', 'off');
     input.setAttribute('autocapitalize', 'off');
@@ -760,10 +792,9 @@
     }
 
     if (d.bank) {
-      if (!d.guided) hideBank(s);
-      // Inserting the editor beside the bank can make the lesson allocate
-      // extra answer rows. Keep it outside the measured region in both modes.
-      d.root.append(host);
+      // Guided practice keeps the bank visible and its layout untouched.
+      if (d.guided) d.root.append(host);
+      else placeEditor(s);
     } else {
       // Replace the group if it contains just the options. Otherwise hide
       // each option separately, leaving the prompt and audio accessible.
@@ -1084,6 +1115,10 @@
       return;
     }
     reviewCorrection(root);
+    // A new answer wrapper may replace the original panel during grading.
+    if (current?.submitted && current.root === root && current.editorParent &&
+        !current.editorParent.isConnected && current.prompt === promptKey(root) &&
+        !all(root, NATIVE).some(visible)) placeEditor(current);
     // Keep the typed answer in place during positive feedback. Duolingo
     // owns Continue and all grading. Restore its correction UI on errors.
     if (current?.submitted) {
@@ -1275,10 +1310,13 @@
     ':host{font:inherit;color:inherit;text-align:start;line-height:1.4;--edge:#e5e5e5;--surface:#f7f7f7;--muted:#6b6b6b;--action:#58cc02;--pressed:#58a700;--ink:#fff}',
     ':host([data-recall-dark]){--edge:#37464f;--surface:#202f36;--muted:#a1b1ba;--action:#93d333;--pressed:#79b426;--ink:#131f24}',
     '*{box-sizing:border-box}',
-    'section{display:flex;flex-direction:column;gap:8px;width:100%;max-width:720px;margin:auto;direction:ltr;container-type:inline-size}',
+    'section{position:relative;display:flex;flex-direction:column;gap:8px;width:100%;max-width:720px;margin:auto;direction:ltr;container-type:inline-size}',
     'textarea,button{font:inherit;color:inherit;-webkit-appearance:none;appearance:none}',
     'textarea{width:100%;min-height:86px;max-height:28vh;resize:none;overflow:auto;padding:14px 16px;background:transparent;border-radius:15px;border:2px solid var(--edge);font-size:20px;line-height:1.4;outline:none}',
     ':host([data-recall="bank"]) textarea{background:var(--surface);border-radius:10px;padding:10px 12px;height:clamp(86px,20vh,155px)}',
+    '#kind{position:absolute;top:0;right:14px;transform:translateY(-50%);pointer-events:none;user-select:none;white-space:nowrap;',
+    'padding:0 7px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);color:var(--muted);',
+    'font-size:11px;font-weight:700;line-height:16px;text-transform:uppercase;letter-spacing:.06em}',
     'textarea:focus{border-color:#1cb0f6}',
     'textarea[aria-invalid]{border-color:#d88622}',
     'textarea::placeholder{color:inherit;opacity:.55}',

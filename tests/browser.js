@@ -1254,6 +1254,97 @@
     root.append(answer);
     return { answer, lines, selected };
   }
+  await check('Only converted exercises identify the hidden answer format', async () => {
+    for (const [sample, kind] of [[library, 'Word bank'], [choice, 'Multiple choice']]) {
+      await start(sample);
+      const label = ui().querySelector('#kind');
+      const field = ui().querySelector('textarea');
+      assert(label?.textContent === kind && visible(label) &&
+        field.getAttribute('aria-describedby').split(' ').includes(label.id), 'Missing answer format');
+      assert(getComputedStyle(label).position === 'absolute' &&
+        Math.abs(field.getBoundingClientRect().top - ui().querySelector('section').getBoundingClientRect().top) < 1,
+        'The label pushed the field down');
+    }
+    const native = render(keyboard);
+    await frame();
+    assert(!ui() && visible(native.input), 'A native answer received an extra label');
+  });
+  for (const layout of ['separate prompt', 'shared prompt', 'extra control']) {
+    await check('The editor replaces the reserved answer space (' + layout + ')', async () => {
+      const state = render({
+        type: 'translate', prompt: 'No, io sono di Milano.',
+        items: ['Milan', 'am', 'from', 'No', 'I', 'Rome'], correct: 'No I am from Milan'
+      });
+      englishBank(state);
+      const { root, options, next } = state;
+      const prompt = root.querySelector('[data-test="hint-sentence"]');
+      prompt.style.margin = '0';
+      const speaker = make('button', 'challenge-audio', 'Listen');
+      const intro = make('div');
+      intro.append(speaker, prompt);
+      const shared = layout === 'shared prompt';
+      const group = make(shared ? 'div' : 'section');
+      group.setAttribute('role', 'group');
+      group.style.minHeight = '235px';
+      const lines = make('div');
+      lines.className = 'answer-lines';
+      const selected = root.querySelector('[data-test="selected-tokens"]');
+      selected.dataset.test = 'challenge-selected-tokens';
+      selected.setAttribute('role', 'list');
+      if (shared) group.append(intro);
+      else root.append(intro);
+      group.append(lines, selected, options);
+      const help = make('button', 'challenge-help', 'Help');
+      if (layout === 'extra control') group.append(help);
+      root.append(group);
+      const adjacent = field => visible(prompt) && visible(speaker) && visible(field) &&
+        Math.abs(field.getBoundingClientRect().top - intro.getBoundingClientRect().bottom) <= 1;
+      await frame();
+      assert(adjacent(ui().querySelector('textarea')) && !visible(lines) && !visible(options),
+        'The answer area left a gap or covered the prompt');
+      const show = ui().querySelector('#reveal');
+      assert(visible(show) && !show.disabled, 'The switch was unavailable');
+      const draft = 'No, I am from Milan';
+      const back = await revealDraft(state, draft);
+      assert(visible(lines) && visible(selected) && group.getBoundingClientRect().height >= 235,
+        'Switching to tiles did not restore the reserved space');
+      back.click();
+      await frame();
+      const field = ui().querySelector('textarea');
+      assert(field.value === draft && adjacent(field), 'Returning to the draft left a gap');
+      if (layout === 'extra control') {
+        assert(visible(help) && help.getBoundingClientRect().top >= field.getBoundingClientRect().bottom,
+          'The editor hid an unrelated control or appeared below it');
+      }
+
+      // Feedback can rebuild the selected row without its original marker.
+      const grade = next.onclick;
+      const row = make('ol');
+      row.setAttribute('role', 'list');
+      next.onclick = () => {
+        for (const token of [...selected.children]) {
+          const item = make('li');
+          item.append(token);
+          row.append(item);
+        }
+        if (shared) {
+          const replacement = make('div');
+          replacement.append(intro, row, options);
+          group.remove();
+          root.append(replacement);
+        } else {
+          selected.before(row);
+          selected.remove();
+        }
+        grade();
+      };
+      enter(draft, true);
+      await submitted(state, 'No I am from Milan');
+      assert(row.children.length === 5 && ![...row.querySelectorAll('button')].some(visible) &&
+        !visible(lines) && adjacent(field) && field.readOnly, 'The selected answer appeared above the draft');
+      assert(visible(next) && next.textContent === 'Continue', 'The native feedback controls disappeared');
+    });
+  }
   for (const correct of [true, false]) {
     await check('Delayed ' + (correct ? 'positive' : 'negative') + ' feedback preserves native grading', async () => {
       const answer = 'I need a pear and an apple';
