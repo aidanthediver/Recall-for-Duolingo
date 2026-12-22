@@ -379,6 +379,7 @@
     if (!old) return;
     current = null;
     clearTimeout(old.footerTimer);
+    clearTimeout(old.gradeTimer);
     if (old.input) old.input.value = '';
     old.host.remove();
     for (const el of old.masked) el.removeAttribute('data-recall-hide');
@@ -511,7 +512,8 @@
     if (allowReturn && s.bank && draft) rememberAttempt(s, draft);
     unmount();
     if (!allowReturn) return;
-    const back = node('button', 'Type instead');
+    entry.label = s.bank && !s.guided ? 'Use keyboard' : 'Type instead';
+    const back = node('button', entry.label);
     back.type = 'button';
     back.setAttribute('data-recall-return', '');
     Object.assign(back.style, s.controls.style);
@@ -539,6 +541,37 @@
     if (!el || s.masked.has(el)) return;
     s.masked.add(el);
     el.setAttribute('data-recall-hide', '');
+  }
+
+  // Duolingo can put the ruled rows beside the selected tokens or around
+  // them. Only collapse wrappers containing answer controls and decoration.
+  // Never hide an ancestor shared with the prompt, audio, or footer.
+  function answerOnly(el) {
+    if (el.nodeType === Node.TEXT_NODE) return !el.textContent.trim();
+    if (el.nodeType !== Node.ELEMENT_NODE) return true;
+    if (el.matches(BANK + ',[data-test="selected-tokens"]')) {
+      return !el.querySelector(NATIVE + ',' + HEADER + ',' + SENTENCE + ',' + NEXT + ',' + MODE_BUTTON);
+    }
+    return el.matches('div,span,hr') && !el.matches(HEADER + ',' + SENTENCE +
+      ',[role],[tabindex],[aria-label],[contenteditable],[data-recall]') &&
+      Array.from(el.childNodes).every(answerOnly);
+  }
+
+  function hideBank(s) {
+    const selected = s.root.querySelector('[data-test="selected-tokens"]');
+    const bank = s.root.querySelector(BANK);
+    for (const control of [selected, bank]) {
+      if (!control || !answerOnly(control)) continue;
+      let group = control;
+      while (group.parentElement && group.parentElement !== s.root && answerOnly(group.parentElement)) {
+        group = group.parentElement;
+      }
+      mask(s, group);
+      // Some lessons put empty ruled rows in a separate sibling.
+      const rows = group.previousElementSibling;
+      if (rows && answerOnly(rows) && !rows.matches(BANK + ',[data-test="selected-tokens"]') &&
+          !rows.querySelector(BANK + ',[data-test="selected-tokens"]')) mask(s, rows);
+    }
   }
 
   function mount(d, next, draft = '') {
@@ -577,7 +610,7 @@
     if (d.lang) input.lang = d.lang;
     const actions = node('div');
     actions.className = 'actions';
-    const show = node('button', d.guided ? 'Use tiles only' : 'Show choices');
+    const show = node('button', d.guided ? 'Use tiles only' : d.bank ? 'Use word bank' : 'Show choices');
     show.type = 'button';
     show.id = 'reveal';
     Object.assign(show.style, controls.style);
@@ -607,8 +640,7 @@
       accents.append(key);
     }
     accents.hidden = !settings.accents || !accents.childElementCount;
-    if (d.guided || !d.bank) actions.append(show);
-    actions.append(send);
+    actions.append(show, send);
     if (d.guided) panel.append(input, actions, accents, message);
     else panel.append(input, accents, message, actions);
     shadow.append(panel);
@@ -628,14 +660,11 @@
       shadow.addEventListener(name, event => event.stopPropagation());
     }
 
-    if (d.guided) {
-      // Keep Recall out of the area the lesson measures for its ruled lines.
-      // The return button uses this same position below the native tiles.
+    if (d.bank) {
+      if (!d.guided) hideBank(s);
+      // Inserting the editor beside the bank can make the lesson allocate
+      // extra answer rows. Keep it outside the measured region in both modes.
       d.root.append(host);
-    } else if (d.bank) {
-      mask(s, d.bank);
-      mask(s, d.root.querySelector('[data-test="selected-tokens"]'));
-      d.bank.before(host);
     } else {
       // Replace the group if it contains just the options. Otherwise hide
       // each option separately, leaving the prompt and audio accessible.
@@ -888,13 +917,25 @@
         }, 3000);
       }
       s.next.click();
-      await until(s, () => !s.next.isConnected, 1200);
+      if (s.bank && !s.guided) {
+        // Check, the feedback shell, and the grade can arrive in separate
+        // frames. Keep the editor until a verdict, with a bounded fallback.
+        s.submitted = true;
+        s.gradeTimer = setTimeout(() => {
+          if (current === s && !s.graded) {
+            reveal(s);
+            schedule();
+          }
+        }, 1200);
+      } else {
+        await until(s, () => !s.next.isConnected, 1200);
+      }
     } catch (error) {
       console.warn('Recall could not transfer the complete answer.', error.name);
     } finally {
       // If the page changed mid-selection, return control for manual review.
       // Do not retry clicks, submit a second time, or advance the lesson.
-      if (current === s) reveal(s);
+      if (current === s && !s.submitted) reveal(s);
       schedule();
     }
   }
@@ -909,6 +950,14 @@
       forgetAttempt();
       nativeAttempt = null;
       return;
+    }
+    // A lesson can reuse its answer wrapper for a keyboard or prompt.
+    if (current?.bank && !current.guided) {
+      for (const element of current.masked) {
+        if (element.isConnected && answerOnly(element)) continue;
+        element.removeAttribute('data-recall-hide');
+        current.masked.delete(element);
+      }
     }
     const shown = all(document, ROOT).filter(visible);
     const root = shown.length === 1 ? shown[0] : null;
@@ -931,6 +980,25 @@
       return;
     }
     reviewCorrection(root);
+    // Keep the typed answer in place during positive feedback. Duolingo
+    // owns Continue and all grading. Restore its correction UI on errors.
+    if (current?.submitted) {
+      const same = current.root === root && current.host.isConnected && current.prompt === promptKey(root);
+      const correct = all(document, '[data-test~="blame-correct"]').some(visible);
+      const incorrect = all(document, '[data-test~="blame-incorrect"]').some(visible);
+      if (same && !incorrect && (!current.graded || correct) && !all(root, NATIVE).some(visible)) {
+        if (feedback()) current.next.removeAttribute('data-recall-footer');
+        if (correct) {
+          current.graded = true;
+          clearTimeout(current.gradeTimer);
+          current.host.setAttribute('data-recall-graded', '');
+          current.shadow.activeElement?.blur();
+        }
+        hideBank(current);
+        return;
+      }
+      unmount();
+    }
     if (!settingsReady || !root || feedback()) {
       unmount();
       clearSkipped();
@@ -939,13 +1007,17 @@
       return;
     }
     if (current && (current.root !== root || !current.host.isConnected)) unmount();
-    if (current?.busy) return;
+    if (current?.busy) {
+      if (current.bank && !current.guided && current.prompt === promptKey(root)) hideBank(current);
+      return;
+    }
     if (skipped && (skipped.root !== root || skipped.prompt !== promptKey(root))) clearSkipped();
     const next = document.querySelector(NEXT);
     // A replacement footer can arrive a frame later than the question.
     // Keep the same editor only while the original answer is still valid.
     if (!next && current && descriptor(root)?.key === current.key) {
       const s = current;
+      if (s.bank && !s.guided) hideBank(s);
       if (!s.footerTimer) {
         s.send.disabled = true;
         s.footerTimer = setTimeout(() => {
@@ -979,7 +1051,7 @@
         if (!back.isConnected) skipped.slot.append(back);
         if (back.disabled !== !d) {
           back.disabled = !d;
-          back.textContent = d ? 'Type instead' : 'Clear your selection to type';
+          back.textContent = d ? skipped.label : 'Clear your selection to type';
         }
         return;
       }
@@ -991,13 +1063,28 @@
     }
     if (skipped?.root === root && skipped.key === d.key) return;
     clearSkipped();
-    if (current && current.key === d.key && current.lang === d.lang && current.guided === d.guided && current.next === next &&
-        current.items.every((el, i) => el === d.items[i])) return;
+    const toggle = d.bank && !d.guided && settings.native &&
+      document.querySelector('[data-test="player-toggle-keyboard"]');
+    const lateKeyboard = toggle && visible(toggle) && !disabled(toggle) &&
+      nativeAttempt?.root !== root && !current?.input.value;
+    if (current && !lateKeyboard && current.key === d.key && current.lang === d.lang &&
+        current.guided === d.guided && (d.bank || current.items.every((el, i) => el === d.items[i]))) {
+      if (current.next !== next) {
+        current.next.removeAttribute('data-recall-footer');
+        current.next = next;
+        next.setAttribute('data-recall-footer', '');
+      }
+      if (d.bank) {
+        current.bank = d.bank;
+        current.items = d.items;
+        if (!d.guided) hideBank(current);
+      }
+      return;
+    }
 
     const old = current?.key === d.key ? current.input.value : '';
     unmount();
-    if (d.bank && !d.guided && settings.native) {
-      const toggle = document.querySelector('[data-test="player-toggle-keyboard"]');
+    if (d.bank && !d.guided && settings.native && !old) {
       if (nativeAttempt?.root !== root || nativeAttempt.prompt !== d.prompt) {
         nativeAttempt = null;
         if (visible(toggle) && !disabled(toggle)) {
@@ -1047,7 +1134,7 @@
   // without cancelling ordinary typing, IME composition, or Tab navigation.
   function handleKey(event) {
     const s = current;
-    if (!settings.enabled || (!s && !enterHeld)) return;
+    if (!settings.enabled || ((!s || s.graded) && !enterHeld)) return;
     const inside = s && event.composedPath().includes(s.host);
     if (!inside && !enterHeld) return;
     const enter = event.key === 'Enter';
@@ -1086,7 +1173,7 @@
     'button:enabled:hover{filter:brightness(1.08)}',
     '.actions,#accents:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap}',
     '.actions{justify-content:space-between;gap:10px}',
-    '#check:only-child{margin-inline-start:auto}',
+    ':host([data-recall-graded]) :is(.actions,#accents){visibility:hidden}',
     '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;padding:4px}',
     '#accents button{flex:none;min-width:35px;font-size:17px;font-weight:500;border:2px solid var(--edge);border-bottom-width:4px}',
     // Reserve the feedback line even when empty, so retrying never moves the tiles.
