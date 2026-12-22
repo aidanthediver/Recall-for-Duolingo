@@ -1,0 +1,42 @@
+# Recall for Duolingo
+
+Practise recalling translations before seeing the word bank on Duolingo’s desktop website. Press **Enter** or click **Check**. Duolingo grades your answer.
+
+## Install
+
+1. On GitHub, choose **Code → Download ZIP**. Extract it into a permanent folder.
+2. Open `brave://extensions` or `chrome://extensions`. Enable **Developer mode**.
+3. Choose **Load unpacked** and select the `extension` folder containing `manifest.json`.
+4. Finish any active lesson, then refresh Duolingo.
+
+## Use
+
+- **Familiar translations** hide the tiles. Duolingo’s own **Use word bank** and **Use keyboard** still work where offered.
+- **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**.
+- **New single words, pictures, meaning questions, chats, and blanks** keep their choices. Other supported multiple-choice exercises offer **Show choices**.
+
+Clear manual selections to use **Type instead** and recover your draft.
+
+Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter. Support for typos, contractions, grammar, and saved corrections varies by language.
+
+**Strict vocabulary practice** is off by default. Enable it in Recall’s menu. If a clearly wrong noun is missing from the bank, Recall uses **Skip** or deliberately submits a wrong tile when Skip is absent. This may cost a heart. Duolingo controls retries.
+
+Strict checks cover [selected nouns](extension/vocabulary.js) across 32 languages. Sentence checks are more limited. If Recall cannot establish a mistake, you can edit your answer.
+
+## Privacy
+
+Learning is off by default and supports selected corrections in English answers. Enable **Learn from corrections** in Recall’s menu. After Duolingo accepts a correction, click **Remember** if offered.
+
+Recall matches answers locally without requesting lesson history. It stores settings and up to 50 approved corrections on this device. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
+
+## Help and development
+
+Maintained by [@aidanthediver](https://github.com/aidanthediver). For security concerns, follow the [security policy](SECURITY.md).
+
+For help, [open an issue](https://github.com/aidanthediver/Recall-for-Duolingo/issues) with your browser version and steps to reproduce the problem. Omit personal information.
+
+Open `tests/browser.html` for offline practice and checks. Live compatibility is unverified.
+
+Run `node --test` with Node.js 24. On Linux, run `python3 tests/browser_check.py` with Chrome or Chromium for automated lesson checks.
+
+Recall is independent of Duolingo.
