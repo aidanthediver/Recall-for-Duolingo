@@ -1279,6 +1279,29 @@
     await frame();
     assert(!ui() && visible(native.input), 'A native answer received an extra label');
   });
+  await check('Replacing a shared prompt wrapper keeps the active draft and selection', async () => {
+    const state = render(library);
+    englishBank(state);
+    const { root, options } = state;
+    const prompt = root.querySelector('[data-test="hint-sentence"]');
+    const selected = root.querySelector('[data-test="selected-tokens"]');
+    const group = make('div');
+    group.append(prompt, selected, options);
+    root.append(group);
+    await frame();
+    const field = edit('in a lib');
+    field.setSelectionRange(5, 8);
+    const replacement = make('div');
+    replacement.append(prompt, selected, options);
+    group.remove();
+    root.append(replacement);
+    await frame();
+    assert(ui()?.querySelector('textarea') === field && field.value === 'in a lib' &&
+      field.selectionStart === 5 && field.selectionEnd === 8 && !visible(options) &&
+      !state.picks.length && !state.submissions.length, 'The draft was reset or the bank appeared');
+    enter('in a library', true);
+    await submitted(state, 'in a library');
+  });
   for (const layout of ['separate prompt', 'shared prompt', 'extra control', 'reused wrapper']) {
     await check('The editor replaces the reserved answer space (' + layout + ')', async () => {
       const state = render({
