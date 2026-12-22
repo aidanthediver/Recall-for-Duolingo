@@ -20,6 +20,7 @@
   box-sizing: border-box;
   margin: 12px auto;
 }
+[data-recall="bank"] { margin-block: 0; }
 [data-recall-slot] { display: grid !important; place-items: center; }
 [data-recall-slot] > [data-recall-return] { margin: 0; }
 [data-recall-return] {
@@ -45,3 +46,27 @@
 [data-recall-return]:enabled:hover { filter: brightness(1.08); }
 [data-recall-return]:enabled:active { transform: translateY(2px); box-shadow: none !important; }
 [data-recall-return]:focus-visible { outline: 3px solid #168baa; outline-offset: 3px; }
+
+[data-recall-return][data-recall-keyboard] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: .74;
+}
+[data-recall-keyboard]::before {
+  content: "";
+  box-sizing: border-box;
+  width: 26px;
+  height: 18px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background:
+    linear-gradient(currentColor, currentColor) center 10px / 12px 2px no-repeat,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) center top / 4px 4px repeat-x,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) center 4px / 4px 4px repeat-x;
+}
