@@ -428,6 +428,31 @@ test('one repeated letter or adjacent swap can recover a complete answer', () =>
     { indices: [0], from: 'caféé', to: 'café' });
 });
 
+test('one missing space recovers a full answer with the available tiles or a unique choice', () => {
+  const input = 'A daughter, anda sister!';
+  assert.deepEqual(typoMatch(input, ['sister', 'a', 'and', 'a', 'daughter'], 'en-GB', true),
+    { indices: [1, 4, 2, 3, 0], from: 'anda', to: 'and a' });
+  assert.deepEqual(typoMatch(input, ['a daughter and a brother', 'a daughter and a sister'], 'en', false),
+    { indices: [1], from: 'anda', to: 'and a' });
+  assert.deepEqual(typoMatch('I need anapple.', ['an apple', 'need', 'I'], 'en', true),
+    { indices: [2, 1, 0], from: 'anapple', to: 'an apple' });
+  assert.deepEqual(typoMatch('Ho una mela euna pera', ['una', 'mela', 'ho', 'pera', 'e', 'una'], 'it', true),
+    { indices: [2, 0, 1, 4, 5, 3], from: 'euna', to: 'e una' });
+});
+
+test('missing spaces cannot reuse tiles, change meanings, or choose between ambiguous splits', () => {
+  for (const [text, labels] of [
+    ['a daughter anda sister', ['a', 'daughter', 'and', 'sister']],
+    ['a daughter anda sister', ['a', 'daughter', 'and', 'a', 'sister', 'an', 'da']],
+    ['a daughter anda sister', ['a', 'daughter', 'and', 'a', 'sister', 'anda']],
+    ['a daughter anda sisterr', ['a', 'daughter', 'and', 'a', 'sister']],
+    ['anda', ['and', 'a']], ['stay apart', ['stay', 'a', 'part']],
+    ['go nowhere', ['go', 'now', 'here']], ['look into it', ['look', 'in', 'to', 'it']],
+    ['I donot know', ['I', 'do', 'not', 'know']], ['I need twoapples', ['I', 'need', 'two', 'apples']]
+  ]) assert.equal(typoMatch(text, labels, 'en', true), null, text);
+  assert.equal(typoMatch('a daughter anda sister', ['a daughter and a sister', 'A daughter and a sister!'], 'en', false), null);
+});
+
 test('a typo must be unique, leave all other words intact, and preserve accents', () => {
   for (const [text, labels] of [
     ['a strawberryy', ['a', 'strawberryy', 'strawberry']],

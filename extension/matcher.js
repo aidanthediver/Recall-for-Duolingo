@@ -509,6 +509,22 @@
   const italianForms = new Set([...italianNouns, ...italianIrregular.keys()]
     .flatMap(noun => [noun, pluralOf(noun, true, false)]));
 
+  // A possible split alone is weak evidence: “nowhere” and “now here”
+  // use the same letters. Require a familiar grammatical boundary too.
+  const conjunctions = { en: 'and or', it: 'e o', es: 'y o', fr: 'et ou', pt: 'e ou', de: 'und oder', nl: 'en of' };
+  function clearBoundary(left, right, lang, known) {
+    const code = languageKey(lang);
+    const joins = conjunctions[code]?.split(' ');
+    if (!joins) return false;
+    const determiners = articles[code].split(' ');
+    if (joins.includes(left) && (determiners.includes(right) || known(right))) return true;
+    if (known(left) && joins.includes(right)) return true;
+    if (determiners.includes(left) && known(right)) return true;
+    if (code !== 'en') return false;
+    return /^(?:i am|do you|of course)$/.test(left + ' ' + right) ||
+      (/^(?:have|need|want|like)$/.test(left) && determiners.includes(right));
+  }
+
   // Duplicated keystrokes at word boundaries and triple letters are strong
   // signals. Internal doubles and swaps can form real words (dessert/desert,
   // quiet/quite), so only try those edits for recognised nouns.
@@ -519,19 +535,26 @@
     const text = normalise(input);
     const pattern = /[\p{L}\p{M}\p{N}'-]+/gu;
     const choices = new Set(lower(normalise(labels.join(' ')), lang).match(pattern));
-    const missing = [...text.matchAll(pattern)].filter(([w]) => !choices.has(lower(w, lang)));
+    const words = [...text.matchAll(pattern)];
+    const missing = words.filter(([w]) => !choices.has(lower(w, lang)));
     if (missing.length !== 1) return null;
     const { index, 0: from } = missing[0];
     const word = lower(from, lang);
     const known = w => /^en\b/i.test(lang) ? englishNouns.has(w) || plurals.has(w) :
       /^it\b/i.test(lang) && italianForms.has(w);
-    if (!/^\p{L}{5,40}$/u.test(word) || compact.test(word) || known(word)) return null;
+    if (!/^\p{L}{3,40}$/u.test(word) || compact.test(word) || known(word)) return null;
     const letters = Array.from(word);
     const candidates = new Set();
+    let split;
     for (let i = 1; i < letters.length; i++) {
       const left = letters.slice(0, i - 1).join('');
       const right = letters.slice(i + 1).join('');
       const a = letters[i - 1], b = letters[i];
+      if (words.length > 1 && choices.has(left + a) && choices.has(b + right)) {
+        if (split) return null;
+        split = [left + a, b + right];
+      }
+      if (letters.length < 5) continue;
       if (a === b) {
         const to = left + a + right;
         if (!left || !right || a === letters[i - 2] || known(to)) candidates.add(to);
@@ -539,9 +562,10 @@
         candidates.add(left + b + a + right);
       }
     }
+    if (split && clearBoundary(split[0], split[1], lang, known)) candidates.add(split.join(' '));
     let result = null;
     for (const to of candidates) {
-      if (!choices.has(to) || quantity.test(to) || nonNoun.test(to) ||
+      if ((!to.includes(' ') && !choices.has(to)) || quantity.test(to) || nonNoun.test(to) ||
           /^(?:cannot|without|nobody|nothing|quattro|cinque|sette|otto|nove|dieci|nessuno|senza)$/.test(to)) continue;
       const candidate = text.slice(0, index) + to + text.slice(index + from.length);
       const indices = bank ? exactBank(candidate, labels, lang) : exactChoice(candidate, labels, lang);
