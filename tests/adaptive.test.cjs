@@ -27,7 +27,8 @@ test('repeated corrections teach hints without treating a series of guesses as s
 });
 
 test('misspellings, transpositions and accent edits never reinforce a meaning warning', () => {
-  for (const [typed, corrected] of [['whiet', 'white'], ['whit', 'white'], ['cafe', 'café'], ['blacck', 'black']]) {
+  for (const [typed, corrected] of [['whiet', 'white'], ['whit', 'white'], ['cafe', 'café'], ['blacck', 'black'],
+    ['swaeterz', 'sweater'], ['sombrerroo', 'sombrero']]) {
     const model = twice(observe(lesson, ['A ' + typed], 'A ' + corrected));
     assert.deepEqual(review(model, lesson, 'A ' + typed, ['a', corrected]), { word: typed, kind: 'spelling' });
   }
@@ -130,4 +131,17 @@ test('one grading pass preserves both kinds of evidence without mutating the rea
   const again = hints.train(next, lesson, answer, attempt);
   assert.equal(review(again, lesson, draft, labels)?.kind, 'meaning');
   assert.equal(review(next, lesson, draft, labels), null);
+});
+
+test('a hint preserves the learner’s exact spelling, hyphen and case', () => {
+  const text = 'The T-shirt is here';
+  const model = twice(observe(lesson, [text], answer));
+  assert.deepEqual(review(model, lesson, text, labels), { word: 'T-shirt', kind: 'meaning' });
+});
+
+test('a revision cannot turn a grouped tile fragment or duplicate into a valid correction', () => {
+  const model = twice(attempt);
+  assert.equal(review(model, lesson, draft, ['The', 'cup of', 'is', 'here']), null);
+  assert.equal(review(model, lesson, 'The cup is a vase', ['The', 'cup', 'is', 'a']), null);
+  assert.equal(review(model, lesson, 'The cup is a vase', ['The', 'cup', 'is', 'a', 'cup'])?.word, 'vase');
 });

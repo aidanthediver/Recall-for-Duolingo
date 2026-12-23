@@ -25,10 +25,18 @@
     const source = match.wordReader(context.source)(context.prompt);
     if (!words.length || words.length > 20 || !source.length || source.length > 20) return null;
     const direction = pair.key;
-    const cues = new Set(source.map(w => w.key).filter(w => Array.from(w).length >= 3));
-    for (let i = 1; i < source.length; i++) cues.add(source[i - 1].key + ' ' + source[i].key);
-    const topics = [...cues].map(cue => hash('cue', direction, cue));
-    return { prompt, topics, read, words };
+    // Case or punctuation alone cannot make a new training context.
+    // Keep exact confirmation keys separate from this broader identity.
+    const keys = source.map(w => w.key);
+    const sentence = hash('sentence', direction, keys);
+    const spaced = /\s/u.test(context.prompt.trim());
+    // Keep short words inside a sentence, such as Spanish “té”. Allow
+    // short openers to vary, as in “la tazza” and “una tazza”.
+    const cues = new Set(keys.filter((key, i) => !spaced || i > 0 || Array.from(key).length >= 3));
+    const size = cues.size;
+    for (let i = 1; i < keys.length; i++) cues.add(keys[i - 1] + ' ' + keys[i]);
+    const topics = [...cues].map(cue => hash('context', direction, cue));
+    return { prompt, direction, sentence, topics, terms: topics.slice(0, size), read, words };
   }
 
   // Compare graphemes, including adjacent transpositions. A close edit is
@@ -36,15 +44,19 @@
   function close(left, right, lang) {
     const split = new Intl.Segmenter(lang, { granularity: 'grapheme' });
     const units = text => Array.from(split.segment(text.normalize('NFD').replace(/[\p{M}\s'’-]/gu, '')), x => x.segment);
-    let a = units(left), b = units(right);
-    if (a.length < b.length) [a, b] = [b, a];
-    if (a.length - b.length > 1) return false;
-    let i = 0;
-    while (i < b.length && a[i] === b[i]) i++;
-    if (i === b.length) return true;
-    if (a.length !== b.length) return a.slice(i + 1).join('') === b.slice(i).join('');
-    return a.slice(i + 1).join('') === b.slice(i + 1).join('') ||
-      (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2).join('') === b.slice(i + 2).join(''));
+    const a = units(left), b = units(right);
+    // A long word can contain both a transposition and a stray key.
+    // Stop at the first mismatch and branch at most twice. This affects
+    // the wording of a hint only, never automatic typo correction.
+    function within(i, j, edits) {
+      if (Math.abs((a.length - i) - (b.length - j)) > edits) return false;
+      while (i < a.length && a[i] === b[j]) { i++; j++; }
+      if (i === a.length || j === b.length) return true;
+      if (!edits) return false;
+      return (a[i] === b[j + 1] && a[i + 1] === b[j] && within(i + 2, j + 2, edits - 1)) ||
+        within(i + 1, j + 1, edits - 1) || within(i + 1, j, edits - 1) || within(i, j + 1, edits - 1);
+    }
+    return within(0, 0, Math.min(a.length, b.length) >= 6 ? 2 : 1);
   }
 
   function change(before, after) {
@@ -75,11 +87,14 @@
       const { from, to } = edit;
       const kind = close(from, to, context.target) ? 'spelling' : 'meaning';
       const exact = hash(data.prompt, from);
-      const keys = [hash(exact, 'total'), hash(exact, kind, to)];
-      for (const topic of data.topics) {
-        keys.push(hash(topic, from, 'total'), hash(topic, from, kind, to));
-      }
-      rows.set(from, { id: hash(exact, 'seen'), keys });
+      const transfer = hash('transfer', data.direction, from, kind, to);
+      rows.set(from, {
+        seen: hash(data.sentence, from), transfer,
+        exact: [hash(exact, 'total'), hash(exact, kind, to)],
+        totals: data.topics.map(topic => hash(topic, from, 'total')),
+        links: data.topics.map(topic => hash(topic, transfer)),
+        size: data.terms.length
+      });
     }
     return rows.size ? { rows: [...rows.values()] } : null;
   }
@@ -92,9 +107,19 @@
     if (observation.approval) {
       for (const [key, value] of observation.approval) add(key, value);
     } else {
-      for (const { id, keys } of observation.rows) {
-        for (const key of counts.has(id) ? keys.slice(0, 2) : keys) add(key);
-        add(id);
+      for (const { seen, exact, transfer, totals, links, size } of observation.rows) {
+        for (const key of exact) add(key);
+        if (!counts.has(seen)) {
+          const n = counts.get(transfer);
+          if (n) {
+            const shared = hints.overlap(links.slice(0, size), n, key => counts.get(key));
+            add(hash(transfer, 'shared'), shared + 1);
+          }
+          add(transfer);
+          for (const key of totals) add(key);
+          for (const key of links) add(key);
+        }
+        add(seen);
       }
     }
   }
@@ -113,35 +138,51 @@
     const counts = hints.index(model);
     const count = (...parts) => counts.get(hash(...parts)) || 0;
     const { prompt, words, topics, read } = data;
-    const tiles = labels.map(label => read(label).map(w => w.key));
-    const available = new Set(tiles.flat());
-    const options = new Set([...available, ...tiles.map(parts => parts.join(' '))]);
+    const options = new Map();
+    for (const label of labels) {
+      const parts = read(label);
+      for (const part of parts) options.set(part.key, part.raw);
+      if (parts.length > 1) options.set(parts.map(w => w.key).join(' '), label);
+    }
     const missing = [];
     for (const w of words) {
-      if (available.has(w.key) || match.literalBank(w.raw, labels, context.target)) continue;
+      if (options.has(w.key) || match.literalBank(w.raw, labels, context.target)) continue;
       if (missing.push(w) > 3) return null;
     }
     if (!missing.length) return null;
     const from = missing.map(w => w.key).join(' ');
-    const word = missing.map(w => w.raw).join(' ');
+    const start = missing[0].index, end = missing.at(-1).index + missing.at(-1).raw.length;
+    const word = draft.slice(start, end);
     if (word.length > 22 || words.indexOf(missing.at(-1)) - words.indexOf(missing[0]) + 1 !== missing.length) return null;
     const exact = hash(prompt, from);
-    const votes = new Set();
-    function weigh(...prefix) {
-      const total = count(...prefix, 'total');
-      if (total < 2) return;
+    const total = count(exact, 'total');
+    // Back off to related prompts only in the absence of direct evidence.
+    // Compare the entire set of recurring source terms before trusting
+    // any one clue. Repeated question openings alone can be misleading.
+    const cues = total ? [] : topics.map(topic => [topic, count(topic, from, 'total')]).filter(([, n]) => n >= 2);
+    if (total < 2 && !cues.length) return null;
+    const strong = (n, seen) => n <= seen && (n + 0.5) / (seen + 1) >= 0.8;
+    let vote = null;
+    for (const [key, raw] of options) {
       for (const kind of ['spelling', 'meaning']) {
-        for (const option of options) {
-          const n = count(...prefix, kind, option);
-          // Smooth sparse counts. Two consistent examples suffice for a
-          // nudge. Disagreement or eviction weakens the evidence.
-          if (n <= total && (n + 0.5) / (total + 1) >= 0.8) votes.add(kind);
+        if (total) {
+          if (!strong(count(exact, kind, key), total)) continue;
+        } else {
+          const transfer = hash('transfer', data.direction, from, kind, key);
+          const n = counts.get(transfer);
+          const required = count(transfer, 'shared') - 1;
+          if (!n || n < 2 || required < 0 ||
+              !cues.some(([topic, seen]) => strong(count(topic, transfer), seen)) ||
+              hints.overlap(data.terms, n, topic => count(topic, transfer)) < required) continue;
         }
+        if (vote) return null;
+        vote = { kind, raw };
       }
     }
-    weigh(exact);
-    if (!count(exact, 'total')) for (const topic of topics) weigh(topic, from);
-    return votes.size === 1 ? { word, kind: [...votes][0] } : null;
+    // A word buried in an unusable phrase is not a valid alternative.
+    // Test only the one supported candidate. Never select these tiles.
+    if (!vote || !match.literalBank(draft.slice(0, start) + vote.raw + draft.slice(end), labels, context.target)) return null;
+    return { word, kind: vote.kind };
   }
 
   // Bind a confirmation to the complete prompt, draft and multiset of

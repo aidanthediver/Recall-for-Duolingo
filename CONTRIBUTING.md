@@ -26,6 +26,12 @@ The automated browser checks run on Linux. On other systems, open `tests/browser
 
 Review changes to workflows and permissions before allowing runs from forks. Pin actions to reviewed full commit hashes. Merge only after the required checks pass and review threads are resolved. Use rebase merging to preserve individual commits.
 
+## Measuring the local model
+
+Run `node tests/model_benchmark.cjs` to measure predictions, retries, and updates using fictional exercises. Pass a second checkout as the argument to measure that version with the same inputs. Compare runs on the same machine, alternating the order. Inspect both median and 95th percentile times. Fresh reads rebuild the index after a storage change. Repeated reads reuse it. The timings exclude browser storage, layout, and rendering. The reported byte counts measure serialised history only.
+
+The paired cases in `tests/context.test.cjs` use unseen prompts and fixed word banks. Check that valid answers stay free of unnecessary warnings and genuine mistakes still receive the intended hint. These focused examples do not measure accuracy across whole courses.
+
 ## Releases
 
 1. Choose one version for all changes since the last published release. Use a patch for fixes, a minor version for compatible features, or a major version for breaking changes. Reset lower numbers when increasing a higher one.

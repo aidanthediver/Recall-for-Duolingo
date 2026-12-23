@@ -64,7 +64,9 @@ Recall prepares word-order predictions in spare browser time. It checks recent c
 
 ### Learning from retries
 
-[Recall’s local model](extension/adaptive.js) compares up to four distinct attempts with the wording you type and Duolingo accepts. A nearby spelling edit such as **whiet** to **white** suggests a typo. Repeatedly changing **vase** to **cup** can lead to **Review the meaning of “vase”.** Several guesses on the same exercise count once. A hint needs at least two consistent graded examples. Applying it to a new prompt requires evidence from different source sentences with a shared word or phrase. Conflicting evidence weakens the hint.
+[Recall’s local model](extension/adaptive.js) compares up to four distinct attempts with the wording you type and Duolingo accepts. A nearby spelling edit such as **whiet** to **white** suggests a typo. Repeatedly changing **vase** to **cup** can lead to **Review the meaning of “vase”.** Several guesses on the same exercise count once. A hint needs at least two consistent graded examples. Applying it to a new prompt requires evidence from different source sentences with a shared word or phrase. Changes in capitalisation or punctuation alone do not count as a new source sentence.
+
+Recall checks which source words consistently accompanied the correction. If you often confuse **tazza** with another word, seeing the same question about a **borsa** should not trigger the same warning merely because both questions begin with **Dov’è la**. Recall also tests whether the complete revised sentence could be built from the available tiles before showing a personalised retry hint. It never selects tiles based on that prediction.
 
 Changing your answer cannot prove you were guessing. Predictions never trigger a strict vocabulary penalty. Automatic corrections, skipped questions, and incorrect grades do not teach the model that you revised a word successfully.
 

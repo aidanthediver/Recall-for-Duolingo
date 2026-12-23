@@ -21,7 +21,7 @@ SOURCE = (
     'icon.svg', 'build.py',
     'tests/extension.test.cjs', 'tests/popup.test.cjs', 'tests/browser_check.py',
     'tests/matcher.test.cjs', 'tests/learning.test.cjs', 'tests/hints.test.cjs',
-    'tests/adaptive.test.cjs', 'tests/glossary.test.cjs', 'tests/test_build.py',
+    'tests/adaptive.test.cjs', 'tests/glossary.test.cjs', 'tests/context.test.cjs', 'tests/test_build.py',
     'tests/browser.html', 'tests/browser.js', 'tests/model_benchmark.cjs',
 )
 
