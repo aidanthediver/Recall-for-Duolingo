@@ -75,14 +75,19 @@ def open_page(request, url):
     return session
 
 
-def check_sites(request):
+def check_sites(request, matches):
     # Chrome decides whether to inject the installed extension. No lesson
     # scripts are inserted by the test and DNS is disabled in this profile.
     session = open_page(request, 'about:blank')
     request('Fetch.enable', session, patterns=[dict(resourceType='Document', requestStage='Request')])
-    for host, allowed in [('duolingo.cn', True), ('www.duolingo.cn', True),
-                          ('duolingo.com', True), ('www.duolingo.com', True), ('other.duolingo.cn', False)]:
-        url = f'https://{host}/learn'
+    # The manifest test checks the exact list. Exercise every packaged match here.
+    cases = [(pattern.removesuffix('/*'), True) for pattern in matches]
+    excluded = ['https://other.duolingo.cn', 'https://schools.duolingo.com',
+                'https://englishtest.duolingo.com', 'https://other.fr.duolingo.com',
+                'https://www.duolingo.com.example']
+    cases.extend((origin, False) for origin in excluded)
+    for origin, allowed in cases:
+        url = f'{origin}/learn'
         navigation = request('Page.navigate', session, url=url)
         if navigation.get('errorText'):
             raise SystemExit(navigation['errorText'])
@@ -98,9 +103,9 @@ def check_sites(request):
             if result.get('result', {}).get('value') == [url, allowed, not allowed, allowed]:
                 break
             if time.monotonic() >= deadline:
-                raise SystemExit(f'Unexpected Recall activation on {host}: {result}')
+                raise SystemExit(f'Unexpected Recall activation on {origin}: {result}')
             time.sleep(0.05)
-        print('Offline site check passed:', host)
+        print('Offline site check passed:', origin, 'active' if allowed else 'excluded')
 
 
 def lessons(request):
@@ -748,7 +753,8 @@ def install(asset):
             with browser(installing=True) as second:
                 if check_popup(second, folder, 2) != extension:
                     raise SystemExit('Expected the same extension ID in both profiles')
-                check_sites(second)
+                manifest = json.loads(archive.read('manifest.json'))
+                check_sites(second, manifest['content_scripts'][0]['matches'])
         print('Profile isolation passed')
 
 

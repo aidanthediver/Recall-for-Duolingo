@@ -4,12 +4,12 @@ Type translations from memory on Duolingo’s desktop website. Recall matches yo
 
 ## Install
 
-1. Extract the versioned extension ZIP from [Releases](https://github.com/aidanthediver/Recall-for-Duolingo/releases) into a permanent folder. For the latest features, including `duolingo.cn` support, use the [extension](extension/) folder from the current source instead.
+1. Extract the versioned extension ZIP from [Releases](https://github.com/aidanthediver/Recall-for-Duolingo/releases) into a permanent folder. For a source checkout, use its [extension](extension/) folder.
 2. Open `brave://extensions` or `chrome://extensions` and enable **Developer mode**.
 3. Choose **Load unpacked** and select the folder containing `manifest.json`.
 4. Finish any active lesson, then refresh Duolingo. Allow site access if prompted.
 
-The current source supports HTTPS lessons on `duolingo.com` and `duolingo.cn`, with or without `www`. Both sites share settings and learning history within a browser profile.
+Recall supports HTTPS lessons on `duolingo.com` and `duolingo.cn` (with or without `www`) and the 32 language links in Duolingo’s **Site language** menu, such as `it.duolingo.com`. The [supported addresses](extension/manifest.json) share settings and learning history within a browser profile.
 
 ## Use
 
