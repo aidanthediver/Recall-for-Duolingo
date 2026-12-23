@@ -1104,6 +1104,88 @@ test('compound nouns keep their meaning even when the first word is also a noun'
   assert.equal(wrongMeaning('I need a tomato', 'Necesito un gato', ['Necesito', 'un', 'tomate'], 'es', 'en'), true);
 });
 
+test('strict practice checks colour contrasts in every translation direction', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const { colourForms } = require('../extension/matcher.js');
+  assert.deepEqual(Object.keys(colourForms).sort(), [...languages].sort());
+  const checked = new Set();
+  for (const source of languages) {
+    const prompt = colourForms[source][0].split('|')[0];
+    for (const target of languages) {
+      if (source === target) continue;
+      const pair = direction(source, target);
+      const white = colourForms[target][0].split('|')[0];
+      const yellow = colourForms[target][3].split('|')[0];
+      const mistake = (draft, bank) => wrongMeaning(prompt, draft, bank, pair.target.tag, pair.source.tag);
+      assert.equal(mistake(yellow, [white]), true, pair.key);
+      assert.equal(mistake(white, [white]), false, pair.key);
+      assert.equal(mistake(yellow, [white, yellow]), false, pair.key);
+      checked.add(pair.key);
+    }
+  }
+  assert.equal(checked.size, 2162);
+
+  // Check meanings independently of the order of the colour tables.
+  for (const [prompt, draft, expected, target, source] of [
+    ['bianco', 'yellow', 'white', 'en', 'it'],
+    ['rot', 'noir', 'rouge', 'fr', 'de'],
+    ['negro', 'rosso', 'nero', 'it', 'es'],
+    ['yellow', 'blanco', 'amarillo', 'es', 'en']
+  ]) {
+    assert.equal(wrongMeaning(prompt, draft, [expected], target, source), true, prompt);
+    assert.equal(wrongMeaning(prompt, expected, [expected], target, source), false, prompt);
+  }
+});
+
+test('colour mistakes require an unambiguous prompt, a real colour, and a full matching bank', () => {
+  const bank = ['the', 'hat', 'is', 'white'];
+  const prompt = 'Il cappello è bianco.';
+  const draft = 'The hat is yellow';
+  for (const tag of ['it-IT', '']) {
+    for (const colour of ['yellow', 'black', 'blue', 'orange', 'green', 'red', 'purple', 'pink', 'grey', 'brown']) {
+      assert.equal(mistakeTile(prompt, 'the hat is ' + colour, bank, 'en-GB', tag), 0, colour);
+    }
+    for (const term of ['white', 'whiet', 'whit', 'whiite', 'whote', 'elloyw', 'yelloww', 'yellow and white', 'not yellow']) {
+      assert.equal(wrongMeaning(prompt, 'the hat is ' + term, bank, 'en', tag), false, term);
+    }
+    for (const question of ['Il cappello è bianco?', 'Il cappello non è bianco.', 'Il cappello è rosa e bianco.',
+      'Il cappello è giallo.', 'Il cappello è qui.']) {
+      assert.equal(wrongMeaning(question, draft, bank, 'en', tag), false, question);
+    }
+    for (const labels of [bank.slice(1), bank.slice(0, -1), [...bank, 'yellow'], [...bank, 'yellow hat']]) {
+      assert.equal(wrongMeaning(prompt, draft, labels, 'en', tag), false);
+    }
+  }
+  assert.equal(wrongMeaning(prompt, draft, bank, 'en', 'es'), false);
+  assert.equal(wrongMeaning(prompt, 'The cap is yelow', bank, 'en', 'it'), false);
+  assert.equal(wrongMeaning(prompt, 'the coat is yellow', bank, 'en', 'it'), false);
+  assert.equal(wrongMeaning('An orange', 'Un rojo', ['un', 'naranja'], 'es', 'en'), false);
+});
+
+test('colour checks follow the direction, inflection, and grouping of the tiles', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['en', 'it', 'The hats are white.', 'I cappelli sono gialli.', ['I cappelli', 'sono', 'bianchi']],
+    ['it', 'es', 'La maglietta è nera.', 'La camiseta es verde.', ['La', 'camiseta', 'es negra']],
+    ['zh', 'en', '帽子是白色的。', 'The hat is red.', ['the', 'hat', 'is', 'white']],
+    ['en', 'zh-Hant', 'The hat is red.', '帽子是白色的。', ['帽子', '是', '紅', '色', '的']],
+    ['fr', 'vi', 'rouge', 'xanh lá cây', ['màu', 'đỏ']],
+    ['de', 'id', 'weiß', 'merah muda', ['putih']]
+  ]) assert.equal(wrongMeaning(prompt, draft, bank, target, source), true, source + '/' + target);
+  assert.equal(wrongMeaning('rose', 'merah muda', ['merah'], 'id', 'fr'), false);
+  for (const [prompt, source] of [
+    ['Mon pantalon n’est plus blanc.', 'fr'], ["The shirt isn't white.", 'en'], ['Il maglione è bianco.', 'it']
+  ]) assert.equal(wrongMeaning(prompt, 'Der Hut ist rot', ['Der Hut', 'ist', 'weiß'], 'de', source), false);
+});
+
+test('a literal colour inside an idiom or compound cannot trigger a penalty', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['zh', 'en', '红茶', 'black tea', ['red', 'tea']],
+    ['ja', 'en', '青信号', 'green light', ['blue', 'light']],
+    ['en', 'es', 'A black eye', 'un ojo morado', ['un', 'ojo', 'negro']],
+    ['fr', 'en', 'Le chat est blanc.', "The cat isn't yellow.", ['The', 'cat', "isn't", 'white']]
+  ]) assert.equal(wrongMeaning(prompt, draft, bank, target, source), false, prompt);
+});
+
 test('a penalty requires trustworthy evidence about both the noun and its surroundings', () => {
   for (const [prompt, draft, labels, target, source] of [
     ['un gato', 'un chien', ['chat noir', 'livre'], 'fr', 'es'],

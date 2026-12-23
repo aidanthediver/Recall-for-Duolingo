@@ -338,6 +338,229 @@
     },
   };
 
+  // White, black, red, yellow, green, blue, orange, purple, pink, brown, grey.
+  const colours = Object.freeze({
+    'zh-Hant': ['白|白色', '黑|黑色', '紅|紅色', '黃|黃色', '綠|綠色', '藍|藍色', '橙色', '紫|紫色', '粉紅色|粉色', '棕色|褐色', '灰|灰色'],
+    ar: [
+      'أبيض|بيضاء', 'أسود|سوداء', 'أحمر|حمراء', 'أصفر|صفراء', 'أخضر|خضراء', 'أزرق|زرقاء', 'برتقالي|برتقالية',
+      'بنفسجي|بنفسجية', 'وردي|وردية', 'بني|بنية', 'رمادي|رمادية'
+    ],
+    bn: ['সাদা', 'কালো', 'লাল', 'হলুদ', 'সবুজ', 'নীল', 'কমলা', 'বেগুনি', 'গোলাপি|গোলাপী', 'বাদামি|বাদামী', 'ধূসর'],
+    ca: [
+      'blanc|blanca|blancs|blanques', 'negre|negra|negres', 'vermell|vermella|vermells|vermelles',
+      'groc|groga|grocs|grogues', 'verd|verda|verds|verdes', 'blau|blava|blaus|blaves', 'taronja|taronges',
+      'lila|liles', 'rosa|roses', 'marró|marrons', 'gris|grisa|grisos|grises'
+    ],
+    cs: [
+      'bílý|bílá|bílé|bílí|bílou', 'černý|černá|černé|černí|černou', 'červený|červená|červené|červení|červenou',
+      'žlutý|žlutá|žluté|žlutí|žlutou', 'zelený|zelená|zelené|zelení|zelenou', 'modrý|modrá|modré|modří|modrou',
+      'oranžový|oranžová|oranžové|oranžovou', 'fialový|fialová|fialové|fialovou', 'růžový|růžová|růžové|růžovou',
+      'hnědý|hnědá|hnědé|hnědou', 'šedý|šedá|šedé|šedou'
+    ],
+    cy: [
+      'gwyn|wen|gwynion', 'du|ddu|duon', 'coch|goch|cochion', 'melyn|felen', 'gwyrdd|wyrdd|gwerdd|werdd',
+      'glas|las', 'oren', 'porffor|borffor', 'pinc|binc', 'brown|frown', 'llwyd|lwyd'
+    ],
+    da: [
+      'hvid|hvidt|hvide', 'sort|sorte', 'rød|rødt|røde', 'gul|gult|gule', 'grøn|grønt|grønne', 'blå|blåt', 'orange',
+      'lilla', 'lyserød|lyserødt|lyserøde', 'brun|brunt|brune', 'grå|gråt'
+    ],
+    de: [
+      'weiß|weiße|weißer|weißes|weißen|weißem|weiss|weisse|weisser|weisses|weissen|weissem',
+      'schwarz|schwarze|schwarzer|schwarzes|schwarzen|schwarzem', 'rot|rote|roter|rotes|roten|rotem',
+      'gelb|gelbe|gelber|gelbes|gelben|gelbem', 'grün|grüne|grüner|grünes|grünen|grünem',
+      'blau|blaue|blauer|blaues|blauen|blauem', 'orange|orangefarben|orangefarbene',
+      'lila|violett|violette|violetter|violettes|violetten|violettem', 'rosa|pink',
+      'braun|braune|brauner|braunes|braunen|braunem', 'grau|graue|grauer|graues|grauen|grauem'
+    ],
+    el: [
+      'άσπρος|άσπρη|άσπρο|άσπροι|άσπρες|άσπρα|λευκός|λευκή|λευκό', 'μαύρος|μαύρη|μαύρο|μαύροι|μαύρες|μαύρα',
+      'κόκκινος|κόκκινη|κόκκινο|κόκκινοι|κόκκινες|κόκκινα', 'κίτρινος|κίτρινη|κίτρινο|κίτρινοι|κίτρινες|κίτρινα',
+      'πράσινος|πράσινη|πράσινο|πράσινοι|πράσινες|πράσινα', 'μπλε', 'πορτοκαλί', 'μοβ|μωβ', 'ροζ', 'καφέ', 'γκρι'
+    ],
+    en: ['white', 'black', 'red', 'yellow', 'green', 'blue', 'orange', 'purple', 'pink', 'brown', 'grey|gray'],
+    eo: [
+      'blanka|blankaj|blankan|blankajn', 'nigra|nigraj|nigran|nigrajn', 'ruĝa|ruĝaj|ruĝan|ruĝajn',
+      'flava|flavaj|flavan|flavajn', 'verda|verdaj|verdan|verdajn', 'blua|bluaj|bluan|bluajn',
+      'oranĝa|oranĝaj|oranĝan|oranĝajn', 'viola|violaj|violan|violajn',
+      'rozkolora|rozkoloraj|rozkoloran|rozkolorajn', 'bruna|brunaj|brunan|brunajn', 'griza|grizaj|grizan|grizajn'
+    ],
+    es: [
+      'blanco|blanca|blancos|blancas', 'negro|negra|negros|negras', 'rojo|roja|rojos|rojas',
+      'amarillo|amarilla|amarillos|amarillas', 'verde|verdes', 'azul|azules',
+      'naranja|naranjas|anaranjado|anaranjada|anaranjados|anaranjadas',
+      'morado|morada|morados|moradas|violeta|violetas', 'rosa|rosas|rosado|rosada|rosados|rosadas',
+      'marrón|marrones|café|cafés', 'gris|grises'
+    ],
+    et: [
+      'valge|valged', 'must|mustad', 'punane|punased', 'kollane|kollased', 'roheline|rohelised', 'sinine|sinised',
+      'oranž|oranžid', 'lilla|lillad', 'roosa|roosad', 'pruun|pruunid', 'hall|hallid'
+    ],
+    fi: [
+      'valkoinen|valkoiset', 'musta|mustat', 'punainen|punaiset', 'keltainen|keltaiset', 'vihreä|vihreät',
+      'sininen|siniset', 'oranssi|oranssit', 'violetti|violetit', 'vaaleanpunainen|vaaleanpunaiset',
+      'ruskea|ruskeat', 'harmaa|harmaat'
+    ],
+    fr: [
+      'blanc|blanche|blancs|blanches', 'noir|noire|noirs|noires', 'rouge|rouges', 'jaune|jaunes',
+      'vert|verte|verts|vertes', 'bleu|bleue|bleus|bleues', 'orange', 'violet|violette|violets|violettes',
+      'rose|roses', 'marron|brun|brune|bruns|brunes', 'gris|grise|grises'
+    ],
+    ga: [
+      'bán|bhán|bána|bhána', 'dubh|dhubh|dubha|dhubha', 'dearg|dhearg|dearga|dhearga', 'buí|bhuí',
+      'glas|ghlas|glasa|ghlasa', 'gorm|ghorm|gorma|ghorma', 'oráiste', 'corcra|chorcra', 'bándearg|bhándearg',
+      'donn|dhonn|donna|dhonna', 'liath|liatha'
+    ],
+    gd: [
+      'geal|gheal', 'dubh|dhubh', 'dearg|dhearg', 'buidhe|bhuidhe', 'uaine', 'gorm|ghorm', 'orains',
+      'purpaidh|phurpaidh', 'pinc|phinc', 'donn|dhonn', 'liath'
+    ],
+    haw: [
+      'keʻokeʻo', 'ʻeleʻele', 'ʻulaʻula', 'melemele', 'ʻōmaʻomaʻo', 'polū', 'ʻalani', 'poni', 'ʻākala', 'mākuʻe',
+      'hina'
+    ],
+    he: [
+      'לבן|לבנה|לבנים|לבנות', 'שחור|שחורה|שחורים|שחורות', 'אדום|אדומה|אדומים|אדומות', 'צהוב|צהובה|צהובים|צהובות',
+      'ירוק|ירוקה|ירוקים|ירוקות', 'כחול|כחולה|כחולים|כחולות', 'כתום|כתומה|כתומים|כתומות',
+      'סגול|סגולה|סגולים|סגולות', 'ורוד|ורודה|ורודים|ורודות', 'חום|חומה|חומים|חומות', 'אפור|אפורה|אפורים|אפורות'
+    ],
+    hi: [
+      'सफेद|सफ़ेद', 'काला|काली|काले', 'लाल', 'पीला|पीली|पीले', 'हरा|हरी|हरे', 'नीला|नीली|नीले', 'नारंगी', 'बैंगनी',
+      'गुलाबी', 'भूरा|भूरी|भूरे', 'धूसर'
+    ],
+    hr: [
+      'bijel|bijeli|bijela|bijelo|bijele|bijelu', 'crn|crni|crna|crno|crne|crnu',
+      'crven|crveni|crvena|crveno|crvene|crvenu', 'žut|žuti|žuta|žuto|žute|žutu',
+      'zelen|zeleni|zelena|zeleno|zelene|zelenu', 'plav|plavi|plava|plavo|plave|plavu',
+      'narančast|narančasti|narančasta|narančasto', 'ljubičast|ljubičasti|ljubičasta|ljubičasto',
+      'ružičast|ružičasti|ružičasta|ružičasto', 'smeđ|smeđi|smeđa|smeđe|smeđu', 'siv|sivi|siva|sivo|sive|sivu'
+    ],
+    hu: [
+      'fehér|fehérek', 'fekete|feketék', 'piros|pirosak|vörös|vörösek', 'sárga|sárgák', 'zöld|zöldek', 'kék|kékek',
+      'narancssárga|narancssárgák', 'lila|lilák', 'rózsaszín|rózsaszínek', 'barna|barnák', 'szürke|szürkék'
+    ],
+    id: [
+      'putih', 'hitam', 'merah', 'kuning', 'hijau', 'biru', 'oranye|jingga', 'ungu', 'merah muda|merah jambu',
+      'cokelat|coklat', 'abu-abu'
+    ],
+    is: [
+      'hvítur|hvít|hvítt|hvítir|hvítar', 'svartur|svört|svart|svartir|svartar', 'rauður|rauð|rautt|rauðir|rauðar',
+      'gulur|gul|gult|gulir|gular', 'grænn|græn|grænt|grænir|grænar', 'blár|blá|blátt|bláir|bláar',
+      'appelsínugulur|appelsínugul|appelsínugult', 'fjólublár|fjólublá|fjólublátt', 'bleikur|bleik|bleikt',
+      'brúnn|brún|brúnt', 'grár|grá|grátt'
+    ],
+    it: [
+      'bianco|bianca|bianchi|bianche', 'nero|nera|neri|nere', 'rosso|rossa|rossi|rosse',
+      'giallo|gialla|gialli|gialle', 'verde|verdi', 'blu', 'arancione|arancioni', 'viola', 'rosa',
+      'marrone|marroni', 'grigio|grigia|grigi|grigie'
+    ],
+    ja: [
+      '白|白い|しろ|しろい', '黒|黒い|くろ|くろい', '赤|赤い|あか|あかい', '黄色|黄色い|きいろ|きいろい', '緑|緑色|みどり', '青|青い|あお|あおい', 'オレンジ色|オレンジ',
+      '紫|紫色|むらさき', 'ピンク|桃色', '茶色|茶色い|ちゃいろ', '灰色|グレー'
+    ],
+    ko: [
+      '흰색|하얀색|흰|하얀', '검은색|검정색|검정|검은|까만색|까만', '빨간색|빨강|빨간|붉은색|붉은', '노란색|노랑|노란', '초록색|초록|녹색', '파란색|파랑|파란', '주황색|주황',
+      '보라색|보라', '분홍색|분홍|핑크색', '갈색', '회색'
+    ],
+    lt: [
+      'baltas|balta|balti|baltos|baltą', 'juodas|juoda|juodi|juodos|juodą',
+      'raudonas|raudona|raudoni|raudonos|raudoną', 'geltonas|geltona|geltoni|geltonos|geltoną',
+      'žalias|žalia|žali|žalios|žalią', 'mėlynas|mėlyna|mėlyni|mėlynos|mėlyną',
+      'oranžinis|oranžinė|oranžiniai|oranžinės', 'violetinis|violetinė|violetiniai|violetinės',
+      'rožinis|rožinė|rožiniai|rožinės', 'rudas|ruda|rudi|rudos|rudą', 'pilkas|pilka|pilki|pilkos|pilką'
+    ],
+    lv: [
+      'balts|balta|balti|baltas', 'melns|melna|melni|melnas', 'sarkans|sarkana|sarkani|sarkanas',
+      'dzeltens|dzeltena|dzelteni|dzeltenas', 'zaļš|zaļa|zaļi|zaļas', 'zils|zila|zili|zilas',
+      'oranžs|oranža|oranži|oranžas', 'violets|violeta|violeti|violetas', 'rozā', 'brūns|brūna|brūni|brūnas',
+      'pelēks|pelēka|pelēki|pelēkas'
+    ],
+    mi: [
+      'mā', 'pango|mangu', 'whero', 'kōwhai', 'kākāriki', 'kikorangi', 'karaka', 'waiporoporo', 'māwhero',
+      'parauri', 'kiwikiwi'
+    ],
+    ms: ['putih', 'hitam', 'merah', 'kuning', 'hijau', 'biru', 'jingga|oren', 'ungu', 'merah jambu', 'coklat', 'kelabu'],
+    nb: [
+      'hvit|hvitt|hvite', 'svart|svarte|sort|sorte', 'rød|rødt|røde', 'gul|gult|gule', 'grønn|grønt|grønne',
+      'blå|blått', 'oransje', 'lilla', 'rosa', 'brun|brunt|brune', 'grå|grått'
+    ],
+    nl: [
+      'wit|witte', 'zwart|zwarte', 'rood|rode', 'geel|gele', 'groen|groene', 'blauw|blauwe', 'oranje',
+      'paars|paarse', 'roze', 'bruin|bruine', 'grijs|grijze'
+    ],
+    nn: [
+      'kvit|kvitt|kvite', 'svart|svarte', 'raud|raudt|raude', 'gul|gult|gule', 'grøn|grønt|grøne', 'blå|blått',
+      'oransje', 'lilla', 'rosa', 'brun|brunt|brune', 'grå|grått'
+    ],
+    no: [
+      'hvit|hvitt|hvite', 'svart|svarte|sort|sorte', 'rød|rødt|røde', 'gul|gult|gule', 'grønn|grønt|grønne',
+      'blå|blått', 'oransje', 'lilla', 'rosa', 'brun|brunt|brune', 'grå|grått'
+    ],
+    pl: [
+      'biały|biała|białe|białą|biali', 'czarny|czarna|czarne|czarną|czarni',
+      'czerwony|czerwona|czerwone|czerwoną|czerwoni', 'żółty|żółta|żółte|żółtą', 'zielony|zielona|zielone|zieloną',
+      'niebieski|niebieska|niebieskie|niebieską', 'pomarańczowy|pomarańczowa|pomarańczowe|pomarańczową',
+      'fioletowy|fioletowa|fioletowe|fioletową', 'różowy|różowa|różowe|różową', 'brązowy|brązowa|brązowe|brązową',
+      'szary|szara|szare|szarą'
+    ],
+    pt: [
+      'branco|branca|brancos|brancas', 'preto|preta|pretos|pretas|negro|negra|negros|negras',
+      'vermelho|vermelha|vermelhos|vermelhas', 'amarelo|amarela|amarelos|amarelas', 'verde|verdes', 'azul|azuis',
+      'laranja|alaranjado|alaranjada|alaranjados|alaranjadas', 'roxo|roxa|roxos|roxas|violeta', 'rosa|cor-de-rosa',
+      'castanho|castanha|castanhos|castanhas|marrom|marrons', 'cinza|cinzento|cinzenta|cinzentos|cinzentas'
+    ],
+    ro: [
+      'alb|albă|albi|albe', 'negru|neagră|negri|negre', 'roșu|roșie|roșii', 'galben|galbenă|galbeni|galbene',
+      'verde|verzi', 'albastru|albastră|albaștri|albastre', 'portocaliu|portocalie|portocalii',
+      'mov|violet|violetă|violeți|violete', 'roz', 'maro', 'gri'
+    ],
+    ru: [
+      'белый|белая|белое|белые|белую', 'чёрный|чёрная|чёрное|чёрные|чёрную|черный|черная|черное|черные|черную',
+      'красный|красная|красное|красные|красную',
+      'жёлтый|жёлтая|жёлтое|жёлтые|жёлтую|желтый|желтая|желтое|желтые|желтую',
+      'зелёный|зелёная|зелёное|зелёные|зелёную|зеленый|зеленая|зеленое|зеленые|зеленую',
+      'синий|синяя|синее|синие|синюю', 'оранжевый|оранжевая|оранжевое|оранжевые|оранжевую',
+      'фиолетовый|фиолетовая|фиолетовое|фиолетовые|фиолетовую', 'розовый|розовая|розовое|розовые|розовую',
+      'коричневый|коричневая|коричневое|коричневые|коричневую', 'серый|серая|серое|серые|серую'
+    ],
+    sk: [
+      'biely|biela|biele|bieli|bielu', 'čierny|čierna|čierne|čierni|čiernu',
+      'červený|červená|červené|červení|červenú', 'žltý|žltá|žlté|žltú', 'zelený|zelená|zelené|zelenú',
+      'modrý|modrá|modré|modrú', 'oranžový|oranžová|oranžové|oranžovú', 'fialový|fialová|fialové|fialovú',
+      'ružový|ružová|ružové|ružovú', 'hnedý|hnedá|hnedé|hnedú', 'sivý|sivá|sivé|sivú'
+    ],
+    sl: [
+      'bel|bela|belo|beli|bele', 'črn|črna|črno|črni|črne', 'rdeč|rdeča|rdeče|rdeči|rdečo',
+      'rumen|rumena|rumeno|rumeni|rumene', 'zelen|zelena|zeleno|zeleni|zelene', 'moder|modra|modro|modri|modre',
+      'oranžen|oranžna|oranžno|oranžni|oranžne', 'vijoličen|vijolična|vijolično|vijolični|vijolične',
+      'rožnat|rožnata|rožnato|rožnati|rožnate', 'rjav|rjava|rjavo|rjavi|rjave', 'siv|siva|sivo|sivi|sive'
+    ],
+    sv: [
+      'vit|vitt|vita', 'svart|svarta', 'röd|rött|röda', 'gul|gult|gula', 'grön|grönt|gröna', 'blå|blått|blåa',
+      'orange', 'lila', 'rosa', 'brun|brunt|bruna', 'grå|grått|gråa'
+    ],
+    th: [
+      'ขาว|สีขาว', 'ดำ|สีดำ', 'แดง|สีแดง', 'เหลือง|สีเหลือง', 'เขียว|สีเขียว', 'น้ำเงิน|สีน้ำเงิน', 'สีส้ม',
+      'ม่วง|สีม่วง', 'ชมพู|สีชมพู', 'น้ำตาล|สีน้ำตาล', 'เทา|สีเทา'
+    ],
+    tr: ['beyaz', 'siyah', 'kırmızı', 'sarı', 'yeşil', 'mavi', 'turuncu', 'mor', 'pembe', 'kahverengi', 'gri'],
+    uk: [
+      'білий|біла|біле|білі|білу', 'чорний|чорна|чорне|чорні|чорну', 'червоний|червона|червоне|червоні|червону',
+      'жовтий|жовта|жовте|жовті|жовту', 'зелений|зелена|зелене|зелені|зелену', 'синій|синя|синє|сині|синю',
+      'помаранчевий|помаранчева|помаранчеве|помаранчеві|помаранчеву',
+      'фіолетовий|фіолетова|фіолетове|фіолетові|фіолетову', 'рожевий|рожева|рожеве|рожеві|рожеву',
+      'коричневий|коричнева|коричневе|коричневі|коричневу', 'сірий|сіра|сіре|сірі|сіру'
+    ],
+    vi: [
+      'trắng|màu trắng', 'đen|màu đen', 'đỏ|màu đỏ', 'vàng|màu vàng',
+      'xanh lá|xanh lá cây|màu xanh lá|màu xanh lá cây', 'xanh dương|xanh da trời|màu xanh dương|màu xanh da trời',
+      'cam|màu cam', 'tím|màu tím', 'hồng|màu hồng', 'nâu|màu nâu', 'xám|màu xám'
+    ],
+    zh: ['白|白色', '黑|黑色', '红|红色', '黄|黄色', '绿|绿色', '蓝|蓝色', '橙色', '紫|紫色', '粉红色|粉色', '棕色|褐色', '灰|灰色']
+  });
+  for (const forms of Object.values(colours)) Object.freeze(forms);
+  globalThis.RecallColours = colours;
+
   for (const vocabulary of Object.values(nouns)) Object.freeze(vocabulary);
   globalThis.RecallVocabulary = Object.freeze(nouns);
   if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.RecallVocabulary;

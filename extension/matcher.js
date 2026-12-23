@@ -1232,8 +1232,8 @@
   }
 
   // Prefer the longest complete term, e.g. "pomme de terre" before "pomme".
-  function analyse(text, dictionary) {
-    const words = lower(normalise(text), dictionary.code).match(/[\p{L}\p{M}]+/gu) || [];
+  function analyse(text, dictionary, parts) {
+    const words = parts || lower(normalise(text), dictionary.code).match(/[\p{L}\p{M}]+/gu) || [];
     const found = [];
     for (let i = 0; i < words.length; i++) {
       for (let n = Math.min(dictionary.longest, words.length - i); n > 0; n--) {
@@ -1280,12 +1280,131 @@
     });
   }
 
+  // Reuse the same colour column in either direction. Build a lookup only
+  // when needed, with the longest expression first (e.g. merah muda).
+  const colourForms = globalThis.RecallColours;
+  const palettes = new Map();
+  function palette(code) {
+    if (!Object.hasOwn(colourForms, code)) return null;
+    if (palettes.has(code)) return palettes.get(code);
+    const forms = new Map();
+    let longest = 1;
+    for (const [index, list] of colourForms[code].entries()) {
+      for (const form of list.split('|').filter(Boolean)) {
+        const parts = tokens(normalise(form), true);
+        longest = Math.max(longest, parts.length);
+        forms.set(parts.join(' '), index + 1);
+      }
+    }
+    const result = { code, forms, longest, articles: new Set() };
+    palettes.set(code, result);
+    return result;
+  }
+
+  // A single, affirmative colour description is sufficient. Questions,
+  // contrasts, quantities, and multiple colours need more context.
+  const colourModifiers = {
+    en: 'nor or neither', it: 'o oppure né', es: 'o ni', ca: 'o ni no', fr: 'ne ou plus', pt: 'ou nem',
+    nl: 'of noch', de: 'oder weder keine keinen', da: 'ikke eller', no: 'ikke eller', nb: 'ikke eller',
+    nn: 'ikkje eller', sv: 'ej inte eller', fi: 'ei eikä tai', is: 'ekki eða', ru: 'не нет или',
+    uk: 'не ні або', cs: 'není ne nebo', sk: 'nie ani alebo', sl: 'ni ali', hr: 'ne nije ili',
+    pl: 'nie lub albo', hu: 'nem nincs vagy', ro: 'nu sau', el: 'δεν ή', tr: 'yok değil veya',
+    id: 'tidak bukan atau', ms: 'tak tidak bukan atau', vi: 'không hoặc', ar: 'لا ليس ليست غير أو',
+    he: 'לא או', hi: 'नहीं या', bn: 'না বা', cy: 'dim neu', ga: 'ní nó', gd: 'chan no',
+    mi: 'kāore rānei', haw: 'ʻaʻole aʻole', eo: 'ne aŭ', et: 'ei ega või', lt: 'ne nėra arba', lv: 'ne nav vai'
+  };
+  // Colour words inside compounds can be figurative (红茶 is black tea).
+  // Require a predicate in languages with an overt linking verb. Other
+  // constructions must still have a colour at the edge of the clause.
+  const linkingVerbs = {
+    en: 'is are', it: 'è sono', fr: 'est sont', es: 'es son está están', ca: 'és són', pt: 'é são',
+    de: 'ist sind', nl: 'is zijn', da: 'er', no: 'er', nn: 'er', nb: 'er', sv: 'är', fi: 'on ovat',
+    is: 'er eru', eo: 'estas', el: 'είναι', hr: 'je su', pl: 'jest są', sk: 'je sú', sl: 'je so',
+    cs: 'je jsou', et: 'on', lt: 'yra', lv: 'ir', ro: 'este e sunt', hi: 'है हैं', cy: 'mae ydy',
+    gd: 'tha', ga: 'tá'
+  };
+  function colourPredicate(parts, hit, code) {
+    const end = hit.index + hit.length;
+    const verbs = linkingVerbs[code]?.split(' ');
+    if (verbs) return parts.some(part => verbs.includes(part));
+    if (code === 'zh' || code === 'zh-Hant') return /[是很]/u.test(parts[hit.index - 1]);
+    if (code === 'ja') return parts[hit.index - 1] === 'は' || parts[hit.index - 1] === 'が';
+    return hit.index === 0 || end === parts.length;
+  }
+
+  function readColour(text, code) {
+    const table = palette(code);
+    if (!table) return null;
+    const parts = tokens(lower(normalise(text), code), true);
+    if (!parts.length || parts.length > 32) return null;
+    const reading = analyse(text, table, parts);
+    if (reading.found.length !== 1) return null;
+    const [hit] = reading.found;
+    const alone = hit.length === parts.length;
+    if (!alone) {
+      const blocked = colourModifiers[code]?.split(' ') || [];
+      if (!colourPredicate(parts, hit, code) ||
+          parts.some(w => modifiers.get(code)?.has(w) || blocked.includes(w)) ||
+          /n't|(?:^|[^\p{L}])n'|[没沒无無不非]|ない|ません|않|아니|ไม่|หรือ/iu.test(normalise(text))) return null;
+    }
+    // Some colour names also designate a fruit or vegetable. Only use
+    // those with an explicit descriptive cue.
+    if (lexicon(code)?.forms.has(hit.form) && !['is', 'are', 'est', 'sont', 'es', 'son', 'ist', 'sind',
+      'é', 'são'].includes(parts[hit.index - 1])) return null;
+    return { ...hit, parts, alone };
+  }
+
+  function colourContrast(prompt, draft, labels, source, lang) {
+    const code = replyProfile(lang);
+    if (/[?？؟\p{N}]/u.test(prompt + draft)) return null;
+    const answer = readColour(draft, code);
+    if (!answer) return null;
+    let origin = replyProfile(source);
+    if (!source) {
+      const readings = Object.keys(colourForms).filter(key => readColour(prompt, key));
+      if (readings.length !== 1) return null;
+      [origin] = readings;
+    }
+    if (!origin || origin === code) return null;
+    const cue = readColour(prompt, origin);
+    if (!cue || cue.alone !== answer.alone || cue.sense === answer.sense) return null;
+
+    // Reject conflicting nouns. A sentence with two possible mistakes
+    // does not identify which word the learner meant to practise.
+    if (!cue.alone && lexicon(origin) && lexicon(code)) {
+      const nouns = (text, key) => analyse(text, lexicon(key)).found
+        .filter(item => !palette(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
+      if (nouns(prompt, origin) !== nouns(draft, code)) return null;
+    }
+
+    // Verify one replacement would account for the *entire* draft. This
+    // trial is never submitted. If the learner's colour is available,
+    // leave grading to the normal tile path.
+    const bank = labels.map(label => tokens(lower(normalise(label), code), true));
+    const table = palette(code);
+    if (bank.some(parts => analyse('', table, parts).found.some(hit => hit.sense === answer.sense)) ||
+        colourForms[code][answer.sense - 1].split('|').some(form => form && assemble(tokens(form, true), bank))) return null;
+    const fitsSentence = colourForms[code][cue.sense - 1].split('|').some(form => {
+      if (!form) return false;
+      const trial = answer.parts.slice();
+      trial.splice(answer.index, answer.length, ...tokens(form, true));
+      return assemble(trial, bank);
+    });
+    if (!fitsSentence) return null;
+    const choices = bank.map(parts => table.forms.get(parts.join(' ')));
+    const other = choices.findIndex(sense => sense && sense !== cue.sense && sense !== answer.sense);
+    const article = bank.findIndex(parts => parts.length === 1 && articles[code]?.split(' ').includes(parts[0]));
+    return { index: other >= 0 ? other : article >= 0 ? article : null };
+  }
+
   function contrast(prompt, draft, labels, lang, source) {
     const target = lexicon(languageKey(lang));
-    if (!target || typeof prompt !== 'string' || typeof draft !== 'string' ||
+    if (typeof prompt !== 'string' || typeof draft !== 'string' ||
         prompt.length > 300 || draft.length > 300 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 || labels.some(s => typeof s !== 'string' || !s.trim()) ||
         labels.join(' ').length > 2500) return null;
+    const colour = colourContrast(prompt, draft, labels, source, lang);
+    if (colour || !target) return colour;
     draft = joinCompound(draft, target);
     if (source) prompt = joinCompound(prompt, lexicon(languageKey(source)));
     if (![prompt, draft].every(s => /^[\p{L}\p{M} ’',.!?。！？、¿¡،؟।]+$/u.test(s))) return null;
@@ -1360,7 +1479,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, draftTiles,
+    languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, colourForms, draftTiles,
     literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
