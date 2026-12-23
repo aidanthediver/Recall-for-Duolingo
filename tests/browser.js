@@ -1389,6 +1389,55 @@
     await submitted(state, library.correct);
     assert(!dock() && visible(next) && visible(field) && next.textContent === 'Continue', 'Continue was covered');
   });
+  for (const withSkip of [true, false]) {
+    await check('Guided Check stays in the native footer ' + (withSkip ? 'with' : 'without') + ' Skip', async () => {
+      const state = render(library);
+      englishBank(state);
+      const { root, next } = state;
+      root.prepend(make('span', '', 'NEW WORD'));
+      const row = next.parentElement;
+      Object.assign(row.style, {
+        position: 'fixed', bottom: '24px', right: '24px', margin: '0',
+        width: withSkip ? 'min(920px, 90vw)' : '320px', justifyContent: withSkip ? 'space-between' : 'flex-end'
+      });
+      const skip = make('button', 'player-skip', 'Skip');
+      if (withSkip) row.prepend(skip);
+      Object.assign(skip.style, { width: '150px', height: '50px' });
+      Object.assign(next.style, { width: '150px', height: '46px' });
+      const native = next.getBoundingClientRect();
+      const dock = () => row.querySelector('[data-recall-dock]');
+      function aligned(button) {
+        assert(button && visible(button), 'The footer button disappeared');
+        const box = button.getBoundingClientRect();
+        for (const key of ['left', 'top', 'width', 'height']) {
+          assert(Math.abs(box[key] - native[key]) < 1, 'Guided Check changed its ' + key);
+        }
+        if (withSkip) assert(visible(skip) && skip.getBoundingClientRect().right < box.left, 'Skip was covered');
+      }
+      await frame();
+      const checkButton = () => dock()?.shadowRoot.querySelector('#check');
+      aligned(checkButton());
+      assert(checkButton().disabled && !visible(next) && !ui().querySelector('#check'), 'Duplicate or active Check');
+      edit('in a');
+      await frame();
+      aligned(checkButton());
+      assert(!checkButton().disabled, 'Typing did not enable Check');
+      ui().querySelector('#reveal').click();
+      await frame();
+      aligned(next);
+      assert(!dock() && !state.picks.length && !state.submissions.length, 'Switching to tiles changed the answer');
+      root.querySelector('[data-recall-return]').click();
+      await frame();
+      aligned(checkButton());
+      assert(ui().querySelector('textarea').value === 'in a', 'Returning to typing lost the draft');
+      edit(library.correct);
+      checkButton().click();
+      await submitted(state, library.correct);
+      assert(!dock() && visible(next) && next.textContent === 'Continue', 'Recall covered Continue');
+      next.click();
+      assert(state.continued, 'Continue did not return control to the lesson');
+    });
+  }
   function nestAnswer({ root, options }) {
     const selected = root.querySelector('[data-test="selected-tokens"]');
     const answer = make('div');

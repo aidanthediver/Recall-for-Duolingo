@@ -14,7 +14,7 @@ Practise recalling translations before seeing the word bank on Duolingo’s desk
 A small **Word bank** or **Multiple choice** label identifies a typing field backed by hidden choices. Duolingo’s own text fields stay unchanged.
 
 - **Familiar translations** start with the tiles hidden. Choose **Use word bank** to see them or **Use keyboard** to return to typing.
-- **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**.
+- **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**. On supported layouts, **Check** stays in Duolingo’s footer in both modes.
 - **New single words, pictures, meaning questions, chats, and blanks** keep their choices. Other supported multiple-choice exercises offer **Show choices**.
 
 Choose **Use keyboard** (or **Type instead** in guided practice) to edit your selected tiles in order. Switching keeps the tiles in place and never submits them. If you leave the selection unchanged, your draft is restored. Check applies your edits only when they match the available choices. If Recall cannot verify a selection, you can still finish with Duolingo’s controls.

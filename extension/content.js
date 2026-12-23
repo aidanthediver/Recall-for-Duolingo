@@ -723,11 +723,12 @@
     }
   }
 
-  // Use the empty space between Skip and Check only on an unambiguous
-  // two-button row. Never replace the site's buttons or cover another action.
+  // In guided practice only Check moves to the footer. The tile switch
+  // stays by the field, so no gap or Skip button is required. Familiar
+  // banks can use the middle of an unambiguous two-button row as well.
   function placeActions(s, next) {
-    const skip = document.querySelector('[data-test="player-skip"]');
-    let row = skip?.parentElement;
+    const skip = s.guided ? null : document.querySelector('[data-test="player-skip"]');
+    let row = s.guided ? next?.parentElement : skip?.parentElement;
     for (let i = 0; i < 2 && row && next && !row.contains(next); i++) row = row.parentElement;
     if (!next || !row?.contains(next) || row.contains(s.root) || s.root.contains(row)) row = null;
     if (row !== s.footerRow || next !== s.footerNext || skip !== s.footerSkip) {
@@ -735,22 +736,28 @@
       Object.assign(s, { footerRow: row, footerNext: next, footerSkip: skip, unstable: false });
       if (row && typeof ResizeObserver !== 'undefined') {
         s.sizes = new ResizeObserver(schedule);
-        for (const el of [row, skip, next]) s.sizes.observe(el);
+        s.sizes.observe(row);
+        s.sizes.observe(next);
+        if (skip) s.sizes.observe(skip);
       }
     }
-    const simple = row && !s.unstable && visible(skip) &&
+    const right = row && next.getBoundingClientRect();
+    const left = row && visible(skip) && skip.getBoundingClientRect();
+    const space = left && right.left - left.right >= 260 && Math.abs(left.top - right.top) <= 8 &&
       !all(row, 'button,a,[role="button"],input,select,textarea,[tabindex]').some(el =>
         el !== skip && el !== next && el !== s.back && visible(el));
-    const left = simple && skip.getBoundingClientRect();
-    const right = simple && next.getBoundingClientRect();
-    const gap = simple && right.left - left.right;
-    if (!simple || gap < 260 || Math.abs(left.top - right.top) > 8 ||
+    const target = s.guided ? s.send : s.back || s.actions;
+    if (!row || s.unstable || (!s.guided && !space) ||
         right.width < 100 || right.width > 220 || right.height < 40 || right.height > 64) {
       if (s.dock) {
-        const target = s.back || s.actions;
-        for (const key of ['left', 'width', 'max-width', 'top', 'height', '--check-width']) target.style.removeProperty(key);
-        if (s.back) s.root.append(s.back);
-        else s.panel.append(s.actions);
+        for (const key of ['left', 'top', 'height', '--check-width']) target.style.removeProperty(key);
+        if (s.guided) s.actions.append(s.send);
+        else {
+          target.style.removeProperty('width');
+          target.style.removeProperty('max-width');
+          if (s.back) s.root.append(s.back);
+          else s.panel.append(s.actions);
+        }
         s.dock.remove();
         s.dock = null;
       }
@@ -764,7 +771,7 @@
         if (s.controls.dark) dock.setAttribute('data-recall-dark', '');
         const shadow = dock.attachShadow({ mode: store?.local ? 'closed' : 'open' });
         stylePanel(shadow);
-        shadow.append(s.actions);
+        shadow.append(target);
       }
     }
     if (s.dock.parentElement !== row) {
@@ -773,24 +780,25 @@
       end.before(s.dock);
       // A child selector can move the native controls. In that case keep
       // this row inline instead of alternating layouts on every mutation.
-      if (Math.abs(next.getBoundingClientRect().left - right.left) > 1 ||
-          Math.abs(skip.getBoundingClientRect().right - left.right) > 1) {
+      const after = next.getBoundingClientRect();
+      if (Math.abs(after.left - right.left) > 1 || Math.abs(after.width - right.width) > 1 ||
+          Math.abs(after.height - right.height) > 1 ||
+          (left && Math.abs(skip.getBoundingClientRect().right - left.right) > 1)) {
         s.unstable = true;
         return placeActions(s, next);
       }
     }
     const origin = s.dock.getBoundingClientRect();
     const check = next.getBoundingClientRect();
-    const start = skip.getBoundingClientRect().right;
-    const target = s.back || s.actions;
-    Object.assign(target.style, {
-      left: (s.back ? (start + check.left) / 2 : start) - origin.left + 'px',
-      top: check.top - origin.top + 'px',
-      width: s.back ? 'max-content' : check.left - start + 'px',
-      maxWidth: check.left - start + 'px',
-      height: check.height + 'px'
-    });
-    if (!s.back) s.actions.style.setProperty('--check-width', check.width + 'px');
+    const start = s.guided ? check.left : skip.getBoundingClientRect().right;
+    target.style.left = (s.back ? (start + check.left) / 2 : start) - origin.left + 'px';
+    target.style.top = check.top - origin.top + 'px';
+    target.style.height = check.height + 'px';
+    if (!s.guided) {
+      target.style.width = s.back ? 'max-content' : check.left - start + 'px';
+      target.style.maxWidth = check.left - start + 'px';
+    }
+    if (!s.back) target.style.setProperty('--check-width', check.width + 'px');
   }
 
   function mount(d, next, draft = '') {
@@ -907,7 +915,7 @@
       }
     }
     next.setAttribute('data-recall-footer', '');
-    if (d.bank && !d.guided) placeActions(s, next);
+    if (d.bank) placeActions(s, next);
     if (!document.querySelector('[role="dialog"][aria-modal="true"]') &&
         (!document.activeElement || !document.activeElement.matches(NATIVE))) input.focus({ preventScroll: true });
   }
@@ -1403,10 +1411,8 @@
     if (!next && current && (current.carried ? current.prompt === promptKey(root) &&
         !all(root, NATIVE).some(visible) : descriptor(root)?.key === current.key)) {
       const s = current;
-      if (s.bank && !s.guided) {
-        hideBank(s);
-        placeActions(s, null);
-      }
+      if (s.bank && !s.guided) hideBank(s);
+      if (s.bank) placeActions(s, null);
       if (!s.footerTimer) {
         s.send.disabled = true;
         s.footerTimer = setTimeout(() => {
@@ -1476,10 +1482,8 @@
       if (d.bank) {
         current.bank = d.bank;
         current.items = d.items;
-        if (!d.guided) {
-          hideBank(current);
-          placeActions(current, next);
-        }
+        if (!d.guided) hideBank(current);
+        placeActions(current, next);
       }
       return;
     }
@@ -1601,7 +1605,7 @@
     ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal::before{content:"";width:24px;height:16px;flex:none;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}',
     ':host([data-recall-dock]) .actions{position:absolute;justify-content:center;flex-wrap:nowrap;pointer-events:none}',
     ':host([data-recall-dock]) button{pointer-events:auto}',
-    ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%}',
+    ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%;min-height:0!important}',
     '#remember{margin:8px 0}',
     '#check{min-height:50px;padding:8px 20px;border-radius:12px;color:var(--ink);background:var(--action);border-bottom:4px solid var(--pressed);text-transform:uppercase;letter-spacing:.65px}',
     '#check:disabled{opacity:1;background:var(--edge);color:var(--muted);border-color:transparent}',
