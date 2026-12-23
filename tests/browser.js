@@ -1588,6 +1588,7 @@
       }
       await frame();
       const checkButton = () => dock()?.shadowRoot.querySelector('#check');
+      const height = root.getBoundingClientRect().height;
       aligned(checkButton());
       assert(checkButton().disabled && !visible(next) && !ui().querySelector('#check'), 'Duplicate or active Check');
       edit('in a');
@@ -1597,11 +1598,13 @@
       ui().querySelector('#reveal').click();
       await frame();
       aligned(next);
+      assert(Math.abs(height - root.getBoundingClientRect().height) < 1, 'The answer row added extra height');
       assert(!dock() && state.picks.join(' ') === 'in a' && !state.submissions.length,
         'The partial draft did not transfer safely');
       root.querySelector('[data-recall-return]').click();
       await frame();
       aligned(checkButton());
+      assert(Math.abs(height - root.getBoundingClientRect().height) < 1, 'The answer row moved the editor');
       assert(ui().querySelector('textarea').value === 'in a', 'Returning to typing lost the draft');
       edit(library.correct);
       checkButton().click();
