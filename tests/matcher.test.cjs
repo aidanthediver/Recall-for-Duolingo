@@ -660,6 +660,55 @@ test('a typo must be unique, leave all other words intact, and preserve accents'
   }
 });
 
+test('agreement replies use the source and target profiles in every named direction', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const { agreementForms } = require('../extension/matcher.js');
+  assert.deepEqual(Object.keys(agreementForms).sort(), [...languages].sort());
+  const checked = new Set();
+  for (const source of languages) {
+    const [yes, cue] = agreementForms[source];
+    for (const target of languages) {
+      if (source === target) continue;
+      const pair = direction(source, target);
+      const forms = agreementForms[target];
+      const [prefix, phrase] = forms;
+      const draft = forms.at(-1);
+      const bank = [phrase, prefix];
+      const prompt = yes + ', ' + cue;
+      const typed = prefix + ', ' + draft;
+      const fit = (question, text) => wordSense(question, text, bank, pair.target.tag, pair.source.tag);
+      assert.deepEqual(fit(prompt, typed)?.indices, [1, 0], pair.key);
+      assert.equal(fit(prompt, draft), null, pair.key);
+      assert.equal(fit(cue, typed), null, pair.key);
+      assert.equal(fit(prompt + '?', typed), null, pair.key);
+      checked.add(pair.key);
+    }
+  }
+  assert.equal(checked.size, 2162);
+});
+
+test('equivalent replies keep script, punctuation, and direction separate', () => {
+  for (const [prompt, draft, tiles, source, target] of [
+    ['نعم، حسنًا.', 'はい、オッケー。', ['はい', 'オーケー'], 'ar', 'ja-JP'],
+    ['はい、オーケー。', 'نعم، تمام', ['نعم', 'حسنًا'], 'ja', 'ar'],
+    ['是的，好的。', 'Sí, de acuerdo.', ['Sí', 'está bien'], 'zh-Hant', 'es-MX'],
+    ['Yes, okay.', '是的，可以。', ['是的', '好的'], 'en-AU', 'zh-TW'],
+    ['Oui, d’accord.', 'Ja, greitt!', ['Ja', 'i orden'], 'fr', 'nn'],
+    ['Evet, tamam.', 'Oui, ça me va.', ['Oui', 'd’accord'], 'tr', 'fr']
+  ]) {
+    assert.deepEqual(wordSense(prompt, draft, tiles, target, source)?.indices, [0, 1], prompt);
+    assert.equal(wordSense(prompt, draft, tiles, source, target), null, prompt);
+    assert.equal(wordSense(prompt, draft, tiles, target, source, { synonyms: false }), null);
+  }
+  const bank = ['Sí', 'está bien'];
+  for (const [prompt, draft, source] of [
+    ['Yes, okay.', 'Sí, de acuerdo.', 'fr'], ['Yes, okay.', 'Sí, no estoy de acuerdo.', 'en'],
+    ['Yes, okay.', 'Sí, de acuerdo.', 'und'], ['Yes, okay.', 'Sí, de acuerdo.', 'es'],
+    ['نعم، تمام؟', 'Sí, de acuerdo.', 'ar'], ['OK', 'de acuerdo', ''],
+    ['Sì, va bene.', 'Sí, de acuerdo.', 'en'], ['是的，不可以。', 'Sí, de acuerdo.', 'zh']
+  ]) assert.equal(wordSense(prompt, draft, bank, 'es', source), null);
+});
+
 test('va bene prefers a complete equivalent reply and preserves an explicit yes', () => {
   const bank = ['fine', 'Yes', 'No', 'that’s', 'here'];
   for (const draft of ['yes, okay', 'Yes OK!', 'yes, it’s fine.']) {

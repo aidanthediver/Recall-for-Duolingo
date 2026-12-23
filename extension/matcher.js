@@ -893,31 +893,118 @@
     return { index: answer.match(terms).length - 2, length: 2, sense };
   }
 
-  // In a standalone “Va bene”, prefer a full reply to the shorter “fine”.
-  // Keep an explicit “Sì” on both sides, even inside a grouped tile.
-  function assent(yes, text, labels, target, settings) {
-    const answer = /^(yes(?:, ?| ))?(.+?)[.!]*$/i.exec(text);
-    if (!answer || yes !== !!answer[1]) return null;
-    const from = answer[2];
-    const wording = ["that's fine", 'that is fine', "it's fine", 'it is fine', 'okay', 'ok', 'fine']
-      .filter(phrase => settings.contractions !== false || !phrase.includes("'"));
-    if (!wording.includes(from.toLowerCase()) || matchBank(text, labels, target, settings)) return null;
-    for (const to of wording) {
-      const indices = exactBank((yes ? 'yes ' : '') + to, labels, target);
-      if (indices) return { indices, from, to };
+  // The first item marks explicit assent. The remaining expressions are
+  // alternatives only as complete replies, never general word synonyms.
+  // Combining the two profiles avoids maintaining a list for every course.
+  const agreementForms = Object.freeze({
+    'zh-Hant': ['是的', '好的', '可以', '好', 'ok'],
+    ar: ['نعم', 'حسنًا', 'حسناً', 'حسنا', 'تمام', 'أوكي', 'أوكيه'],
+    bn: ['হ্যাঁ', 'ঠিক আছে', 'ওকে'],
+    ca: ['sí', "d'acord", 'entesos', 'va bé', 'ok'],
+    cs: ['ano', 'v pořádku', 'dobře', 'ok'],
+    cy: ['ie', 'iawn', "o'r gorau"],
+    da: ['ja', 'det er i orden', 'i orden', 'okay', 'ok'],
+    de: ['ja', 'das ist in ordnung', 'in ordnung', 'einverstanden', 'okay', 'ok'],
+    el: ['ναι', 'εντάξει', 'οκέι', 'οκ', 'ok'],
+    en: ['yes', "that's fine", 'that is fine', "it's fine", 'it is fine', 'okay', 'ok', 'fine'],
+    eo: ['jes', 'en ordo', 'bone'],
+    es: ['sí', 'está bien', 'de acuerdo', 'vale', 'ok'],
+    et: ['jah', 'olgu', 'hea küll', 'okei', 'ok'],
+    fi: ['kyllä', 'selvä', 'sopii', 'okei', 'ok'],
+    fr: ['oui', "d'accord", 'ça me va', 'ça marche', 'ok'],
+    ga: ['sea', 'ceart go leor', 'maith go leor'],
+    gd: ['seadh', 'ceart gu leòr', 'ceart'],
+    haw: ['ʻae', 'hiki nō', 'hiki'],
+    he: ['כן', 'זה בסדר', 'בסדר', 'אוקיי', 'אוקי'],
+    hi: ['हाँ', 'ठीक है', 'ओके'],
+    hr: ['da', 'u redu', 'dobro', 'okej', 'ok'],
+    hu: ['igen', 'rendben van', 'rendben', 'oké', 'ok'],
+    id: ['ya', 'baiklah', 'oke', 'ok'],
+    is: ['já', 'allt í lagi', 'ókei', 'ok'],
+    it: ['sì', 'va bene', "d'accordo", 'ok', 'okay'],
+    ja: ['はい', 'オーケー', 'オッケー', 'ok'],
+    ko: ['네', '알겠습니다', '알겠어요', '오케이', 'ok'],
+    lt: ['taip', 'gerai', 'tinka', 'ok'],
+    lv: ['jā', 'labi', 'kārtībā', 'okei', 'ok'],
+    mi: ['āe', 'kei te pai', 'e pai ana'],
+    ms: ['ya', 'baiklah', 'okey', 'ok'],
+    nb: ['ja', 'greit', 'i orden', 'ok'],
+    nl: ['ja', 'dat is goed', 'in orde', 'oké', 'ok'],
+    nn: ['ja', 'greitt', 'i orden', 'ok'],
+    no: ['ja', 'greit', 'i orden', 'ok'],
+    pl: ['tak', 'w porządku', 'dobrze', 'okej', 'ok'],
+    pt: ['sim', 'está bem', 'tudo bem', 'de acordo', 'ok'],
+    ro: ['da', 'în regulă', 'de acord', 'bine', 'ok'],
+    ru: ['да', 'хорошо', 'ладно', 'окей', 'ок'],
+    sk: ['áno', 'v poriadku', 'dobre', 'okej', 'ok'],
+    sl: ['da', 'v redu', 'prav', 'okej', 'ok'],
+    sv: ['ja', 'det går bra', 'okej', 'ok'],
+    th: ['ใช่', 'ตกลง', 'โอเค'],
+    tr: ['evet', 'tamam', 'olur', 'peki', 'okey'],
+    uk: ['так', 'гаразд', 'добре', 'окей', 'ок'],
+    vi: ['vâng', 'được rồi', 'được', 'ok'],
+    zh: ['是的', '好的', '可以', '好', '行', 'ok']
+  });
+  for (const forms of Object.values(agreementForms)) Object.freeze(forms);
+
+  function replyProfile(tag) {
+    const code = languageKey(tag);
+    if (!code) return '';
+    return new Intl.Locale(tag).language === 'nb' ? 'nb' : code;
+  }
+
+  function readReply(text, code) {
+    const forms = agreementForms[code];
+    if (!forms) return null;
+    const bare = normalise(text).replace(/[.!。！।۔]+$/u, '').trim();
+    const value = lower(bare, code);
+    if (forms.slice(1).includes(value)) return { yes: false, phrase: bare };
+    const first = forms[0];
+    if (!value.startsWith(first)) return null;
+    const rest = bare.slice(first.length);
+    // Keep word boundaries in spaced scripts. A comma can also be a
+    // full-width, ideographic, or Arabic comma.
+    if (!/^[ ,，、،]/u.test(rest) && !/^(zh|zh-Hant|ja|th)$/.test(code)) return null;
+    const phrase = rest.replace(/^ *[,，、،]? */u, '');
+    return forms.slice(1).includes(lower(phrase, code)) ? { yes: true, phrase } : null;
+  }
+
+  function equivalentReply(prompt, draft, labels, source, target, settings) {
+    const to = replyProfile(target);
+    const answer = readReply(draft, to);
+    if (!answer) return null;
+    let from = replyProfile(source);
+    // Without a source tag require a unique complete expression. Shared
+    // spellings such as “OK” cannot establish the direction of a lesson.
+    if (!source) {
+      const candidates = Object.keys(agreementForms).filter(code => readReply(prompt, code));
+      if (candidates.length !== 1) return null;
+      [from] = candidates;
+    }
+    if (!from || from === to) return null;
+    const cue = readReply(prompt, from);
+    if (!cue || cue.yes !== answer.yes || matchBank(draft, labels, target, settings)) return null;
+    const allowed = phrase => to !== 'en' || settings.contractions !== false || !phrase.includes("'");
+    if (!allowed(answer.phrase)) return null;
+    const [yes, ...options] = agreementForms[to];
+    for (const phrase of options) {
+      if (!allowed(phrase)) continue;
+      const indices = exactBank((cue.yes ? yes + ' ' : '') + phrase, labels, target);
+      if (indices) return { indices, from: answer.phrase, to: phrase };
     }
     return null;
   }
 
   function wordSense(prompt, draft, labels, target, source, settings = {}) {
-    if (settings.synonyms === false || languageKey(target) !== 'en' || (source && languageKey(source) !== 'it') ||
-        typeof prompt !== 'string' || prompt.length > 300 || typeof draft !== 'string' || draft.length > 300 ||
+    if (settings.synonyms === false || typeof prompt !== 'string' || prompt.length > 300 ||
+        typeof draft !== 'string' || draft.length > 300 ||
         !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
     const sentence = text => normalise(text).toLowerCase().replace(/[.!?]+$/, '');
     const text = normalise(draft);
-    const reply = /^(sì(?:, ?| ))?va bene[.!]*$/i.exec(normalise(prompt));
-    if (reply) return assent(!!reply[1], text, labels, target, settings);
+    const reply = equivalentReply(prompt, text, labels, source, target, settings);
+    if (reply) return reply;
+    if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it')) return null;
     const question = sentence(prompt), answer = sentence(text);
     const context = headwear(question, answer, !!source) || changingRoom(question, answer);
     if (!context) return null;
@@ -1073,7 +1160,8 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, wordSense, draftTiles, literalBank: exactBank, literalChoice: exactChoice
+    languageKey, wordReader, reviewWord, wordSense, agreementForms, draftTiles,
+    literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
