@@ -689,7 +689,7 @@
 
   // Duplicated keystrokes at word boundaries and triple letters are strong
   // signals. Internal doubles and swaps can form real words (dessert/desert,
-  // quiet/quite), so only try those edits for recognised nouns.
+  // quiet/quite), so only try those edits for recognised vocabulary.
   function typoMatch(input, labels, lang, bank) {
     if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 || labels.some(v => typeof v !== 'string' || !v.trim()) ||
@@ -702,10 +702,16 @@
     if (missing.length !== 1) return null;
     const { index, 0: from } = missing[0];
     const word = lower(from, lang);
-    const known = w => /^en\b/i.test(lang) ? englishNouns.has(w) || plurals.has(w) :
-      /^it\b/i.test(lang) && italianForms.has(w);
-    if (!/^\p{L}{3,40}$/u.test(word) || compact.test(word) || known(word)) return null;
-    const letters = Array.from(word);
+    const code = languageKey(lang);
+    const nouns = lexicon(code)?.forms;
+    const colours = palette(replyProfile(lang))?.forms;
+    const known = w => nouns?.has(w) || colours?.has(w) ||
+      (code === 'en' && (englishNouns.has(w) || plurals.has(w))) || (code === 'it' && italianForms.has(w));
+    if (!/^[\p{L}\p{M}]{3,40}$/u.test(word) || compact.test(word) || known(word)) return null;
+    // Do not detach a vowel sign or combining mark from its letter.
+    const letters = /\p{M}/u.test(word) && typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter(code || undefined).segment(word), part => part.segment)
+      : Array.from(word);
     const candidates = new Set();
     let split;
     for (let i = 1; i < letters.length; i++) {
@@ -716,17 +722,16 @@
         if (split) return null;
         split = [left + a, b + right];
       }
-      if (letters.length < 5) continue;
+      if (letters.length < 5 && !(letters.length === 4 && colours?.has(left + b + a + right))) continue;
       if (a === b) {
         const to = left + a + right;
         if (!left || !right || a === letters[i - 2] || known(to)) candidates.add(to);
-      } else if (left && right && known(left + b + a + right)) {
+      } else if (left && known(left + b + a + right)) {
         candidates.add(left + b + a + right);
       }
     }
     if (split && clearBoundary(split[0], split[1], lang, known)) candidates.add(split.join(' '));
     let result = null;
-    const code = languageKey(lang);
     for (const to of candidates) {
       if ((!to.includes(' ') && !choices.has(to)) || /\p{N}/u.test(to) ||
           (code === 'en' && (quantity.test(to) || nonNoun.test(to) ||
@@ -1354,6 +1359,21 @@
     return { ...hit, parts, alone };
   }
 
+  // Protect near spellings independently of the auto-correction setting.
+  // An uncertain real-word typo should get a retry, never an automatic fix.
+  function possibleSlip(a, b) {
+    const fold = text => Array.from(text.normalize('NFD').replace(/\p{M}/gu, ''));
+    let x = fold(a), y = fold(b);
+    if (x.join('') === y.join('')) return true;
+    if (x.length < y.length) [x, y] = [y, x];
+    if (x.length < 4 || x.length - y.length > 1) return false;
+    let i = 0;
+    while (x[i] === y[i]) i++;
+    if (x.length !== y.length) return x.slice(i + 1).join('') === y.slice(i).join('');
+    if (x.slice(i + 1).join('') === y.slice(i + 1).join('')) return true;
+    return x[i] === y[i + 1] && x[i + 1] === y[i] && x.slice(i + 2).join('') === y.slice(i + 2).join('');
+  }
+
   function colourContrast(prompt, draft, labels, source, lang) {
     const code = replyProfile(lang);
     if (/[?？؟\p{N}]/u.test(prompt + draft)) return null;
@@ -1384,7 +1404,9 @@
     const table = palette(code);
     if (bank.some(parts => analyse('', table, parts).found.some(hit => hit.sense === answer.sense)) ||
         colourForms[code][answer.sense - 1].split('|').some(form => form && assemble(tokens(form, true), bank))) return null;
-    const fitsSentence = colourForms[code][cue.sense - 1].split('|').some(form => {
+    const alternatives = colourForms[code][cue.sense - 1].split('|');
+    if (alternatives.some(form => possibleSlip(answer.form, form))) return null;
+    const fitsSentence = alternatives.some(form => {
       if (!form) return false;
       const trial = answer.parts.slice();
       trial.splice(answer.index, answer.length, ...tokens(form, true));
@@ -1430,6 +1452,7 @@
     // another phrase is insufficient evidence for an isolated prompt.
     const variants = vocabulary[target.code][typed[i]].split('|');
     if (variants.some(form => form.includes(' ') && exactBank(form, labels, lang))) return null;
+    if (available.some(item => item.sense === expected[i] && possibleSlip(item.form, answer.found[i].form))) return null;
     if (garment) return wrongOption(options, expected, target);
     const usable = question.short ? options.filter(option => option.short).flatMap(option => option.found) : available;
     const replacements = usable.filter(item => item.sense === expected[i]);

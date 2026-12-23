@@ -29,6 +29,8 @@ English answers accept **OK** and **okay** as alternative spellings. With **Equi
 
 Recall recognises missing apostrophes in English contractions, whether the bank offers **we’ll** or separate **we** and **will** tiles. Literal matches take priority, so “well” stays “well” when it fits. Recall leaves ambiguous readings for you to review. In other languages, it can match an omitted apostrophe when the choices supply the spelling.
 
+With **Minor typos and missing spaces** on, a clear letter swap such as “whiet” can select **white**. Recall shows the correction after Check. Turn it off to fix slips yourself. Strict practice still leaves uncertain spellings for review.
+
 Recall can also restore a missing space, as in “anda” for “and a”, when only one supported split fits the available choices. Support for typos, grammar, and saved corrections varies by language.
 
 Recall accepts some equivalent expressions when the prompt, the rest of the sentence, and the available tiles support the same meaning. For example, [cappello](https://dictionary.cambridge.org/dictionary/italian-english/cappello) can mean “hat” or “cap”. For “Il cappello è rosso”, typing “The cap is red” can select “The hat is red”. A more specific word such as “beanie” prompts a retry.
