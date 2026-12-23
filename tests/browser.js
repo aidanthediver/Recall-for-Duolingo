@@ -619,6 +619,42 @@
     await submitted(state, "Yes that's fine");
     assert(ui()?.querySelector('textarea').value === 'yes, okay', 'The original wording was lost');
   });
+  for (const [source, target, language, prompt, draft, negative, items, correct] of [
+    ['en', 'it', 'Italian', 'Yes, okay.', 'Sì, d’accordo', 'No, d’accordo',
+      ['bene', 'Sì', 'ciao', 'va'], 'Sì va bene'],
+    ['zh', 'en', 'English', '是的，好的。', 'Yes, okay', 'No, okay',
+      ['that’s', 'Yes', 'Ah', 'fine'], 'Yes that’s fine'],
+    ['fr', 'es', 'Spanish', 'D’accord.', 'de acuerdo', 'no estoy de acuerdo',
+      ['bien', 'Hola', 'Está'], 'Está bien']
+  ]) {
+    await check('A complete reply keeps its meaning from ' + source + ' to ' + target, async () => {
+      const state = await start({ type: 'translate', prompt, items, correct }, ({ root, options }) => {
+        root.querySelector('h1').textContent = 'Write this in ' + language;
+        root.querySelector('[data-test="hint-sentence"]').lang = source;
+        options.lang = target;
+        for (const tile of options.children) tile.querySelector('span').lang = target;
+      });
+      enter(negative, true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'A negative reply became affirmative');
+      enter(draft, true);
+      await submitted(state, correct);
+      assert(ui()?.querySelector('textarea')?.value === draft, 'The original reply was lost');
+    });
+  }
+  await check('A conflicting source tag prevents a reply substitution', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Yes, okay.', items: ['bene', 'Sì', 'ciao', 'va'], correct: 'Sì va bene'
+    }, ({ root, options }) => {
+      root.querySelector('[data-test="hint-sentence"]').lang = 'fr';
+      options.lang = 'it';
+    });
+    enter('Sì, d’accordo', true);
+    await frame();
+    assert(!state.picks.length && !state.submissions.length, 'A conflicting source triggered a substitution');
+    enter('Sì va bene', true);
+    await submitted(state, 'Sì va bene');
+  });
   await check('An omitted apostrophe selects the single contracted market tile', async () => {
     const sample = {
       type: 'translate', prompt: 'C’è un mercato, vero?',

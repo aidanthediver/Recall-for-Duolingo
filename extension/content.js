@@ -1142,8 +1142,12 @@
   // A prompt without a reliable source must not train a shared bucket
   // for every course ending in the same language.
   function hintContext(s) {
-    if (!settings.hints || settings.personalised !== true || !s.bank || !store?.local ||
-        !s.root.matches('[data-test~="challenge-translate"]')) return null;
+    if (!settings.hints || settings.personalised !== true || !store?.local) return null;
+    return translationContext(s);
+  }
+
+  function translationContext(s, allowUntagged = false) {
+    if (!s.bank || !s.root.matches('[data-test~="challenge-translate"]')) return null;
     const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
     if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
     const tags = el => new Set([el, ...all(el, '[lang]')].map(item => item.getAttribute('lang'))
@@ -1151,10 +1155,13 @@
     const source = tags(lines[0]);
     const target = tags(s.bank);
     const lang = matchingLanguage(s);
-    if (source.size !== 1 || source.has('') || target.size > 1 || target.has('') || !lang) return null;
+    if (source.size > 1 || (!allowUntagged && !source.size) || source.has('') ||
+        target.size > 1 || target.has('') || !lang) return null;
     const answer = [...target][0] || lang;
     const key = RecallMatch.languageKey(lang);
-    if (!key || RecallMatch.languageKey(answer) !== key || RecallMatch.languageKey(s.lang) !== key) return null;
+    const tagged = RecallMatch.languageKey(answer);
+    if (!key || (tagged !== key && !(key === 'zh' && tagged === 'zh-Hant')) ||
+        RecallMatch.languageKey(s.lang) !== tagged) return null;
     const prompt = clean(lines[0].innerText || '');
     if (!prompt || prompt.length > 300 || prompt !== questionText(s.root)) return null;
     return { prompt, source: [...source][0], target: answer };
@@ -1213,14 +1220,10 @@
     return 'Check “' + word + '”.';
   }
 
-  function vocabularyFit(s, draft, lang) {
-    if (!s.bank || lang !== 'en' || !s.root.matches('[data-test~="challenge-translate"]')) return null;
-    const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
-    if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
-    const tags = new Set([lines[0], ...all(lines[0], '[lang]')].map(el => el.getAttribute('lang'))
-      .filter(Boolean).map(RecallMatch.languageKey));
-    if (tags.size > 1 || tags.has('')) return null;
-    return RecallMatch.wordSense(questionText(s.root), draft, s.labels, lang, [...tags][0] || '', settings);
+  function vocabularyFit(s, draft) {
+    const context = translationContext(s, true);
+    if (!context) return null;
+    return RecallMatch.wordSense(context.prompt, draft, s.labels, context.target, context.source || '', settings);
   }
 
   function vocabularyMistake(s, draft) {
@@ -1341,7 +1344,7 @@
       matchLang && RecallMatch.typoMatch(draft, s.labels, matchLang, !!s.bank);
     if (typo) indices = typo.indices;
     const sense = !indices && settings.synonyms &&
-      vocabularyFit(s, draft, matchLang);
+      vocabularyFit(s, draft);
     if (sense?.indices) indices = sense.indices;
     const context = trusted && hintContext(s);
     const generation = settings.hintGeneration;

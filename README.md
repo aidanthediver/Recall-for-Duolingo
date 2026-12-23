@@ -60,7 +60,9 @@ A hint asks you to review your own word. Edit it, or press **Check** again to su
 
 ### Language coverage
 
-The [model](extension/hints.js) compares 47 language and script profiles in 2,162 directions. Tests check that observations stay separate in every direction. They do not establish accuracy for every course. Known word-order differences affect how much evidence a hint needs. Unknown patterns stay neutral.
+Recall compares 47 language and script profiles in 2,162 directions. For short replies expressing agreement, it checks the prompt in the source language and the complete draft in the answer language. For instance, “是的，好的。” can match “Yes, okay” to **Yes**, **that’s**, and **fine**. A question, a negative, or an extra word blocks this substitution. When the source language is missing, the complete prompt must identify a single supported reply profile.
+
+Tests cover these replies and the isolation of [personalised hints](extension/hints.js) in every direction. They do not establish accuracy for every course or cover every synonym. Known word-order differences affect how much evidence a hint needs. Unknown patterns stay neutral.
 
 The profiles adapt Matthew S. Dryer’s [clause order](https://wals.info/chapter/81), [adposition order](https://wals.info/chapter/85), and [adjective order](https://wals.info/chapter/87) data from *WALS Online*, edited by Dryer and Haspelmath, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recall groups these descriptions into broad tendencies.
 
