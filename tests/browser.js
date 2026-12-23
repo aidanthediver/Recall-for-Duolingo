@@ -135,7 +135,7 @@
     }
 
     if (type === 'native') {
-      const input = make('textarea', 'challenge-translate-input');
+      let input = make('textarea', 'challenge-translate-input');
       input.placeholder = 'Write in Italian';
       const toggle = make('button', 'player-toggle-keyboard');
       const label = make('span', '', 'Use word bank');
@@ -151,6 +151,12 @@
         } else {
           selected.remove();
           options.remove();
+          if (exercise.remount) {
+            for (const tile of [...selected.children]) tile.click();
+            state.input = input = input.cloneNode();
+            input.value = state.prefill || '';
+            input.oninput = update;
+          }
           root.append(input);
           label.textContent = 'Use word bank';
         }
@@ -768,17 +774,102 @@
     await delay(400);
     assert(!ui() && visible(state.options) && !state.input.isConnected && visible(state.toggle),
       'Recall forced typing back on');
+    const selected = state.root.querySelector('[data-test="selected-tokens"]');
+    assert(state.picks.join(' ') === 'Teo io', 'The typed words were not selected in order');
+    const original = [...selected.children];
     state.toggle.click();
     await frame();
     assert(visible(state.input) && state.input.value === 'Teo, io', 'The native keyboard or draft was lost');
     state.toggle.click();
     await frame();
-    for (const i of [4, 3, 6, 2, 0, 1, 7]) state.options.children[i].click();
+    assert(state.picks.length === 2 && original.every((tile, i) => selected.children[i] === tile),
+      'Switching back replaced or duplicated the selected tiles');
+    for (const i of [6, 2, 0, 1, 7]) state.options.children[i].click();
     await frame();
     assert(!ui() && visible(state.next) && !state.next.disabled, 'Recall blocked manual checking');
     state.next.click();
     await submitted(state, keyboard.correct);
     await start({ ...keyboard, type: 'translate' });
+  });
+  const shoes = {
+    type: 'native', remount: true, prompt: 'Good morning, are there any shoes here?',
+    items: ['studio', 'ci', 'sono', 'per favore', 'qui', 'scarpe', 'Buongiorno'],
+    correct: 'Buongiorno ci sono scarpe qui'
+  };
+  async function switchNative(state, expected) {
+    const toBank = state.input.isConnected;
+    state.toggle.click();
+    await frame();
+    const answer = () => toBank ? state.picks.join(' ') : state.input.value;
+    await until(() => answer() === expected, 'Expected “' + expected + '”, received “' + answer() + '”');
+    assert(!ui() && visible(toBank ? state.options : state.input) && !state.submissions.length,
+      'Switching modes replaced or submitted the native exercise');
+    assert(state.next.disabled === !expected, 'The lesson did not receive the transferred answer');
+  }
+  await check('A new native keyboard reflects tile selections, edits, and clearing', async () => {
+    const state = render(shoes);
+    await frame();
+    await switchNative(state, '');
+    for (const i of [6, 1, 2]) state.options.children[i].click();
+    await switchNative(state, 'Buongiorno ci sono');
+    await switchNative(state, 'Buongiorno ci sono');
+    const selected = state.root.querySelector('[data-test="selected-tokens"]');
+    selected.lastElementChild.click();
+    await switchNative(state, 'Buongiorno ci');
+    await switchNative(state, 'Buongiorno ci');
+    for (const tile of [...selected.children]) tile.click();
+    await switchNative(state, '');
+  });
+  await check('Native switches select only available tiles and preserve the exact typed draft', async () => {
+    const state = render(shoes);
+    await frame();
+    for (const [draft, available] of [
+      ['buongiorno, CI sono!', 'Buongiorno ci sono'],
+      ['Buongiorno, forse ci sono scarpe?', 'Buongiorno ci sono scarpe']
+    ]) {
+      state.input.focus();
+      state.input.value = draft;
+      state.input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: draft }));
+      for (let i = 0; i < 2; i++) {
+        await switchNative(state, available);
+        await switchNative(state, draft);
+      }
+    }
+  });
+  await check('A late row completes an untouched draft without overwriting manual edits', async () => {
+    const state = render(shoes);
+    await frame();
+    const more = [...state.options.children].slice(1);
+    for (const tile of more) tile.remove();
+    state.input.value = 'Buongiorno ci sono';
+    await switchNative(state, '');
+    state.options.append(...more);
+    await frame();
+    assert(state.picks.join(' ') === 'Buongiorno ci sono', 'Only the first row was checked');
+    state.root.querySelector('[data-test="selected-tokens"]').lastElementChild.click();
+    state.options.append(make('button', 'challenge-tap-token', 'new'));
+    await frame();
+    assert(state.picks.join(' ') === 'Buongiorno ci' && !state.submissions.length, 'A manual edit was overwritten');
+  });
+  await check('Native switches leave single new words and a changed prompt alone', async () => {
+    for (const single of [true, false]) {
+      const state = render(single ? { ...shoes, prompt: 'Shoes' } : shoes);
+      if (single) state.root.prepend(make('span', '', 'NEW WORD'));
+      await frame();
+      state.input.value = 'scarpe';
+      state.toggle.click();
+      if (!single) state.root.querySelector('[data-test="hint-sentence"]').textContent = 'Different question';
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'A draft crossed into a different exercise');
+    }
+  });
+  await check('A native field already filled by the lesson keeps its own text', async () => {
+    const state = render(shoes);
+    await frame();
+    await switchNative(state, '');
+    state.options.children[6].click();
+    state.prefill = 'Ci sono scarpe?';
+    await switchNative(state, state.prefill);
   });
   await check('A manual word bank survives replacement of the question and footer', async () => {
     const state = render(keyboard);
@@ -926,9 +1017,10 @@
   });
   await check('Reused layout keeps a placed tile and clears the previous typing controls', async () => {
     const state = await guidedBank(bank);
-    await revealDraft(state, 'Un caffè');
+    await revealDraft(state, 'Un caffè', 'Un caffè');
     const title = state.root.querySelector('h1');
     title.textContent = 'Fill in the blank';
+    for (const token of state.root.querySelectorAll('[data-test="selected-tokens"] button')) token.click();
     state.options.children[0].click();
     await frame();
     assert(!ui() && !state.root.querySelector('[data-recall-return]') && visible(state.options) &&
@@ -1484,7 +1576,8 @@
       ui().querySelector('#reveal').click();
       await frame();
       aligned(next);
-      assert(!dock() && !state.picks.length && !state.submissions.length, 'Switching to tiles changed the answer');
+      assert(!dock() && state.picks.join(' ') === 'in a' && !state.submissions.length,
+        'The partial draft did not transfer safely');
       root.querySelector('[data-recall-return]').click();
       await frame();
       aligned(checkButton());
@@ -1582,7 +1675,7 @@
       const show = ui().querySelector('#reveal');
       assert(visible(show) && !show.disabled, 'The switch was unavailable');
       const draft = 'No, I am from Milan';
-      const back = await revealDraft(state, draft);
+      const back = await revealDraft(state, draft, 'No I am from Milan');
       assert(visible(lines) && visible(selected) && group.getBoundingClientRect().height >= 235,
         'Switching to tiles did not restore the reserved space');
       back.click();
@@ -1715,10 +1808,11 @@
       'The typing panel entered the measured area or left empty rows visible');
     assert(ui().querySelector('#reveal')?.textContent === 'Use word bank', 'The word bank switch was missing');
     const draft = 'Matteo, do you';
-    const back = await revealDraft(state, draft);
+    const back = await revealDraft(state, draft, 'Matteo do you');
     assert(restored() && back.textContent === 'Use keyboard' && !answer.contains(back),
       'The original rows or keyboard switch did not return');
-    options.children[0].click();
+    selected.lastElementChild.click();
+    selected.lastElementChild.click();
     await frame();
     back.click();
     await frame();
@@ -1823,7 +1917,7 @@
     const state = librarySentence();
     state.root.prepend(make('span', '', 'New word'));
     await frame();
-    edit('In a lib');
+    edit('lib');
     ui().querySelector('#reveal').click();
     state.options.children[2].click();
     state.next.disabled = true;
@@ -1838,7 +1932,7 @@
     assert(back && visible(back) && !back.disabled, 'The learner could not return to typing');
     back.click();
     await frame();
-    assert(ui()?.querySelector('textarea').value === 'In a lib' && [...state.options.children].every(visible),
+    assert(ui()?.querySelector('textarea').value === 'lib' && [...state.options.children].every(visible),
       'The draft or guided tiles were lost');
     assert(!state.picks.length && !state.submissions.length, 'Returning selected or submitted an answer');
   });
@@ -1853,14 +1947,15 @@
     await frame();
     assert(ui() && ![...state.options.children].some(visible), 'The next bank remained visible');
   });
-  async function revealDraft(state, draft) {
+  async function revealDraft(state, draft, expected = '') {
     edit(draft);
     ui().querySelector('#reveal').click();
     await frame();
     const back = state.root.querySelector('[data-recall-return]');
     assert(!ui() && [...state.options.children].every(visible), 'Choices stayed hidden');
     assert(back && visible(back), 'The return button was missing');
-    assert(!state.picks.length && !state.submissions.length, 'An option was selected');
+    assert(state.picks.join(' ') === expected && !state.submissions.length,
+      'Expected “' + expected + '” on switching, received “' + state.picks.join(' ') + '”');
     return back;
   }
   async function typeFromTiles(state, indices) {
@@ -1878,6 +1973,27 @@
       'Switching to typing changed or submitted the selection');
     return field;
   }
+  await check('A partial draft survives repeated switches until the selection changes', async () => {
+    const state = await start(library, englishBank);
+    const draft = 'In a new library!';
+    for (let i = 0; i < 2; i++) {
+      const back = await revealDraft(state, draft, 'in a library');
+      back.click();
+      await frame();
+      assert(ui()?.querySelector('textarea').value === draft, 'Unavailable words or punctuation disappeared');
+    }
+    const first = state.root.querySelector('[data-test="selected-tokens"] button');
+    const back = await revealDraft(state, 'in a shop', 'in a shop');
+    assert(first.isConnected, 'The unchanged prefix was selected again');
+    state.root.querySelector('[data-test="selected-tokens"]').lastElementChild.click();
+    back.click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === 'in a', 'A manual edit was lost');
+    const cleared = await revealDraft(state, '');
+    cleared.click();
+    await frame();
+    assert(ui()?.querySelector('textarea').value === '' && state.next.disabled, 'Cleared words reappeared');
+  });
   await check('A keyboard round trip keeps repeated tiles and a whole phrase', async () => {
     const sample = {
       type: 'translate', prompt: 'A tea and a coffee, please.',
@@ -2009,17 +2125,18 @@
     const prepare = sample === bank ? guidedBank : start;
     await check(name + ' restores the draft after showing choices', async () => {
       const state = await prepare(sample);
-      const back = await revealDraft(state, sample.correct);
+      const expected = sample === bank ? sample.correct : '';
+      const back = await revealDraft(state, sample.correct, expected);
       back.click();
       await frame();
       assert(ui()?.querySelector('textarea').value === sample.correct, 'The draft was lost');
       assert(!stage.querySelector('[data-recall-return]') && [...state.options.children].every(el =>
         visible(el) === (sample === bank)), 'The original mode did not return');
-      assert(!state.picks.length && !state.submissions.length, 'Returning submitted the draft');
+      assert(state.picks.join(' ') === expected && !state.submissions.length, 'Returning changed the draft');
     });
     await check(name + ' preserves a manual selection after revealing choices', async () => {
       const state = await prepare(sample);
-      const back = await revealDraft(state, sample.correct);
+      const back = await revealDraft(state, sample === bank ? 'unknown' : sample.correct);
       state.options.children[0].click();
       back.click();
       await frame();

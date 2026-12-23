@@ -31,7 +31,7 @@
     el: 'άέήίόύώϊϋΐΰ', vi: 'ăâđêôơư', haw: 'āēīōūʻ', mi: 'āēīōū'
   }));
   const defaults = {
-    enabled: true, native: true, accents: true, learning: false, strict: false, edits: [],
+    enabled: true, native: true, syncDrafts: true, accents: true, learning: false, strict: false, edits: [],
     translations: true, guided: true, choices: true, hints: true,
     contractions: true, typos: true, grammar: true, synonyms: true,
     personalised: false, hintModel: [], hintGeneration: '', hintEpoch: ''
@@ -162,20 +162,141 @@
     return !heading || !manualMode.heading || heading === manualMode.heading;
   }
 
+  // Capture the outgoing answer before the site replaces its controls.
+  // Automatic keyboard requests and Recall’s own switches use separate paths.
   function onModeClick(event) {
     if (!settings.enabled || !(event.target instanceof Element)) return;
     const toggle = event.target.closest(MODE_BUTTON) || event.target.closest('button,[role="button"]');
-    if (!toggle || disabled(toggle)) return;
+    if (!toggle || toggle.hasAttribute('data-recall-return') || disabled(toggle) || !visible(toggle)) return;
     const roots = all(document, ROOT).filter(visible);
     if (roots.length !== 1 || feedback()) return;
     const [root] = roots;
-    // Recall can request a keyboard only while there is no native field.
-    // A switch from a visible native field is always the learner's choice.
-    if (!all(root, NATIVE).some(visible)) return;
+    const fields = all(root, NATIVE).filter(visible);
+    const toBank = fields.length === 1;
+    if (!toBank && (fields.length || nativeAttempt?.state === 'waiting' || !visible(root.querySelector(BANK)))) return;
+    const name = toBank ? /^use (?:the )?word bank$/i : /^use (?:the )?keyboard$/i;
     if (!toggle.matches(MODE_BUTTON) && ![toggle.textContent, toggle.getAttribute('aria-label'), toggle.title]
-      .some(value => /^use (?:the )?word bank$/i.test(clean(value || '')))) return;
-    manualMode = { text: questionText(root), heading: clean(root.querySelector(HEADER)?.textContent || '') };
+      .some(value => name.test(clean(value || '')))) return;
+    const text = questionText(root);
+    const heading = clean(root.querySelector(HEADER)?.textContent || '');
+    const last = manualMode?.text === text && manualMode.heading === heading ? manualMode : null;
+    const entry = manualMode = { text, heading };
     nativeAttempt = null;
+    if (!text || !canTransfer(root)) return;
+    if (toBank) {
+      const [field] = fields;
+      if (!editable(field) || field.value.length > 1500) return;
+      entry.draft = field.value;
+      entry.carried = last?.carried;
+      entry.unchanged = last?.draft === entry.draft;
+    } else {
+      const bank = root.querySelector(BANK);
+      const selected = selectedTiles(root);
+      if (!root.querySelector(SELECTED) || selected.length > 100) return;
+      entry.carried = selected.map(el => label(el, 0, true));
+      entry.previous = last?.draft;
+      entry.draft = last?.draft != null && sameWords(entry.carried, last.carried) ?
+        last.draft : tileText(selected, answerLanguage(root, bank, selected));
+    }
+    startTransfer(entry, root, toBank);
+  }
+
+  function editable(field) {
+    return field.matches('textarea,input[type="text"],input:not([type])') && !field.readOnly && !disabled(field);
+  }
+
+  function canTransfer(root) {
+    if (!settingsReady || !settings.enabled || !settings.syncDrafts ||
+        !root.matches('[data-test~="challenge-translate"]') || keepChoices(root) ||
+        all(document, '[role="dialog"][aria-modal="true"]').some(visible)) return false;
+    const guided = introduction(root, root.querySelector(BANK));
+    return supported(true, guided) && !(guided && singleTerm(root));
+  }
+
+  function startTransfer(entry, root, toBank) {
+    entry.transfer = { prompt: promptKey(root), toBank, until: performance.now() + 1000 };
+    schedule();
+  }
+
+  // A switch can replace the complete exercise. Wait for its destination,
+  // and only act while the original prompt is still the sole active one.
+  function transferDraft(entry, root) {
+    const task = entry.transfer;
+    if (performance.now() > task.until || task.prompt !== promptKey(root) || !canTransfer(root) ||
+        feedback() || (entry.root && entry.root !== root)) {
+      entry.transfer = null;
+      return;
+    }
+    const fields = all(root, NATIVE).filter(visible);
+    if (task.toBank) {
+      if (!fields.length) transferTiles(entry, root, task);
+      return;
+    }
+    if (fields.length !== 1 || !editable(fields[0])) return;
+    entry.transfer = null;
+    const [field] = fields;
+    const { draft, previous } = entry;
+    if (field.value === draft || (field.value && field.value !== previous) ||
+        draft.length > 1500 || (field.maxLength >= 0 && draft.length > field.maxLength)) return;
+    // Use the native setter so a controlled field receives the same input
+    // notification as an edit, even when the site tracks its own value.
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set;
+    if (setter) setter.call(field, draft);
+    else field.value = draft;
+    field.setSelectionRange(draft.length, draft.length);
+    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  }
+
+  // Re-read after each click. Never retry a click, grade a draft, or
+  // overwrite an unexpected selection made while the bank was loading.
+  function transferTiles(entry, root, task) {
+    const banks = all(root, BANK);
+    const [bank] = banks;
+    if (banks.length !== 1 || !visible(bank) || !root.querySelector(SELECTED)) return;
+    const selected = selectedTiles(root);
+    const choices = available(bank);
+    const pool = [...selected, ...choices];
+    if (!pool.length || pool.length > 100) return;
+    const carried = selected.map(el => label(el, 0, true));
+    // Some banks arrive one row at a time. Reconsider a larger pool only
+    // if no one has touched the selection since our last confirmed click.
+    if (task.done) {
+      if (!sameWords(carried, entry.carried)) {
+        entry.transfer = null;
+        return;
+      }
+      if (pool.length <= task.size) return;
+      task.goal = null;
+    }
+    if (!task.goal) {
+      task.done = false;
+      if (carried.length && !sameWords(carried, entry.carried)) {
+        entry.transfer = null;
+        return;
+      }
+      const lang = answerLanguage(root, bank, selected);
+      const labels = pool.map(el => label(el, 0, true, true));
+      if (labels.some(word => !word || word.length > 500) || labels.join(' ').length > 2500) return;
+      task.goal = entry.unchanged && entry.carried ? entry.carried :
+        RecallMatch.draftTiles(entry.draft, labels, lang).map(i => label(pool[i], i, true));
+      task.size = pool.length;
+      task.expected = carried;
+    }
+    if (task.size !== pool.length || !sameWords(carried, task.expected)) return;
+    entry.carried = carried;
+    const goal = task.goal;
+    if (sameWords(carried, goal)) {
+      if (entry.root || entry.unchanged) entry.transfer = null;
+      else task.done = true;
+      return;
+    }
+    const remove = !carried.every((word, i) => goal[i] === word);
+    const next = goal[carried.length];
+    const target = remove ? selected.at(-1) : choices.find(el => label(el, 0, true) === next);
+    if (!visible(target) || disabled(target) || !target.matches(TILE) ||
+        (target.form && target.type === 'submit')) return;
+    task.expected = remove ? carried.slice(0, -1) : [...carried, next];
+    target.click();
   }
 
   function tileSpacing(lang) {
@@ -186,9 +307,13 @@
       !/^[\s,.!?:;)\]}'’\-]/u.test(b) ? ' ' : '';
   }
 
-  // In guided practice, clicks edit the same draft as the keyboard. Only
-  // Check transfers it to the lesson. Native mode and our transfer clicks
-  // bypass this handler.
+  function tileText(selected, lang) {
+    const space = tileSpacing(lang);
+    return selected.map(el => label(el, 0, true, true))
+      .reduce((left, right) => left + space(left, right) + right, '');
+  }
+
+  // Guided clicks edit the draft. Native mode and transfer clicks bypass this handler.
   function onGuidedTile(event) {
     const s = current;
     const target = event.target;
@@ -303,6 +428,13 @@
     return guided ? settings.guided : settings.translations;
   }
 
+  // A single new term is an introduction even if it uses tiles.
+  function singleTerm(root) {
+    const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
+    return line && all(line, '[data-test="hint-token"]').length <= 1 &&
+      /^\p{L}[\p{L}\p{M}’'-]*[.!?]?$/u.test(clean(line.textContent));
+  }
+
   function controls(root) {
     const kind = root.getAttribute('data-test') || '';
     if (/challenge-(?:match|listenMatch|listenTapMatch|pair|speak|tapCompleteTable|completeTable|multiSelect|selectMultiple)/i.test(kind) ||
@@ -317,13 +449,7 @@
         all(root, TILE).some(el => !bank.contains(el) && visible(el)))) return null;
     const guided = introduction(root, bank);
     if (!supported(bank, guided)) return null;
-    if (guided) {
-      if (!bank) return null;
-      const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
-      // A single new term is an introduction even if it uses tiles.
-      if (line && all(line, '[data-test="hint-token"]').length <= 1 &&
-          /^\p{L}[\p{L}\p{M}’'-]*[.!?]?$/u.test(clean(line.textContent))) return null;
-    }
+    if (guided && (!bank || singleTerm(root))) return null;
     return { bank, items, guided };
   }
 
@@ -585,7 +711,7 @@
   const sameWords = (a = [], b = []) => a.length === b.length && a.every((word, i) => word === b[i]);
 
   // The site disables or removes selected tiles. Reconstruct the original
-  // bank, including duplicates, without clicking anything on a mode change.
+  // bank, including duplicates, without disturbing the current selection.
   function selectionDescriptor(source, next) {
     const { root, prompt, key, labels, guided, action } = source;
     if (!supported(true, guided) || !labels || disabled(next) || clean(next.textContent) !== action ||
@@ -608,14 +734,12 @@
     if (items.some(el => !el)) return null;
     const lang = answerLanguage(root, bank, items);
     const carried = selected.map(el => label(el, 0, true));
-    const space = tileSpacing(lang);
-    const wording = selected.map(el => label(el, 0, true, true))
-      .reduce((left, right) => left + space(left, right) + right, '');
+    const wording = tileText(selected, lang);
     if (wording.length > 1500) return null;
     return { root, prompt, key, labels, lang, guided, action, bank, items, carried, wording };
   }
 
-  function reveal(s, allowReturn = false) {
+  function reveal(s, { allowReturn = false, fromKeyboard = false } = {}) {
     if (s !== current) return;
     clearSkipped();
     const entry = skipped = { root: s.root, key: s.key, prompt: s.prompt };
@@ -652,11 +776,16 @@
       const d = disabled(next) ? descriptor(entry.root) : selectionDescriptor(entry, next);
       if (d?.key !== entry.key) return;
       clearSkipped();
-      const changed = !sameWords(d.carried, entry.carried);
+      const changed = settings.syncDrafts && !sameWords(d.carried, entry.carried);
       mount(d, next, changed ? d.wording || '' : draft);
     });
     entry.root.append(entry.slot);
     if (s.bank && !s.guided) placeActions(entry, s.next);
+    if (fromKeyboard && s.bank && promptKey(s.root) === s.prompt && canTransfer(s.root)) {
+      entry.draft = draft;
+      entry.unchanged = draft === s.initialDraft;
+      startTransfer(entry, s.root, true);
+    }
   }
 
   function mask(s, el) {
@@ -827,7 +956,7 @@
     const controls = controlStyle(d, next);
     if (controls.dark) host.setAttribute('data-recall-dark', '');
     if (controls.style.fontFamily) host.style.fontFamily = controls.style.fontFamily;
-    const s = { ...d, next, host, shadow, controls, masked: new Set(), busy: false };
+    const s = { ...d, next, host, shadow, controls, initialDraft: draft, masked: new Set(), busy: false };
     current = s;
     stylePanel(shadow);
     const panel = node('section');
@@ -892,7 +1021,7 @@
     else panel.append(input, accents, message, actions);
     shadow.append(panel);
     Object.assign(s, { input, show, send, message, accents, panel, actions });
-    show.addEventListener('click', () => { if (!s.busy) reveal(s, true); });
+    show.addEventListener('click', () => { if (!s.busy) reveal(s, { allowReturn: true, fromKeyboard: true }); });
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
       s.reviewed = null;
@@ -964,7 +1093,7 @@
       remaining.splice(remaining.indexOf(carried[prefix]), 1);
       prefix++;
     }
-    // Only Check can change the native selection. Retain the matching
+    // Check requires a complete answer. Retain the matching
     // prefix, then verify each removal before applying the edited suffix.
     for (let i = carried.length; i > prefix; i--) {
       const picked = selectedTiles(s.root);
@@ -1358,6 +1487,8 @@
     // A lesson can reuse the same container with a tile already selected.
     // Release the previous field and draft even if Check is already enabled.
     if (root && manualMode && !manualQuestion(root)) manualMode = null;
+    const entry = manualMode || skipped;
+    if (root && entry?.transfer) transferDraft(entry, root);
     const previous = current || skipped || correction || nativeAttempt;
     if (root && (manualMode || (previous && keepChoices(root)))) {
       unmount();
@@ -1448,7 +1579,7 @@
     const manual = current?.carried && selectionDescriptor(current, next);
     if (current?.carried && (!manual || !sameWords(manual.carried, current.carried))) {
       if (current.prompt === promptKey(root)) {
-        reveal(current, true);
+        reveal(current, { allowReturn: true });
         return;
       }
       unmount();
@@ -1457,7 +1588,7 @@
         (selectedTiles(root).length || (next && !disabled(next)) ||
           current.items.some(el => el.isConnected && (disabled(el) || el.matches(PICKED))))) {
       // Duolingo may move a tile before it enables Check.
-      reveal(current, true);
+      reveal(current, { allowReturn: true });
       return;
     }
     const d = manual || (ready && descriptor(root));
@@ -1657,7 +1788,6 @@
         'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style']
     });
     // Observe the switch before the lesson replaces the native text field.
-    // Do not cancel the click, change the field, or simulate another click.
     window.addEventListener('click', onModeClick, true);
     window.addEventListener('click', onGuidedTile, true);
     window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
@@ -1693,6 +1823,10 @@
           current.reviewed = null;
           current.message.textContent = '';
         }
+      }
+      if (changes.syncDrafts || changes.translations || changes.guided) {
+        if (manualMode) manualMode = { text: manualMode.text, heading: manualMode.heading };
+        if (skipped) skipped.transfer = null;
       }
       if (changes.translations || changes.guided || changes.choices) {
         if (skipped && !supported(skipped.labels, skipped.guided)) clearSkipped();

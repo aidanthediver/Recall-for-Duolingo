@@ -142,6 +142,27 @@ def check_exercise_settings(evaluate, wait):
         evaluate("document.querySelector('#hints').click()")
         wait("!document.querySelector('#hints').disabled")
     print('Exercise type and word hints respected live popup changes')
+    # Exercise types and draft transfer are still switched off in this profile.
+    evaluate("""(() => {
+        const bank = fixture.bank;
+        const root = bank.parentElement;
+        const field = document.createElement('textarea');
+        field.value = 'il mercato';
+        const toggle = document.createElement('button');
+        toggle.dataset.test = 'player-toggle-word-bank';
+        toggle.onclick = () => { field.remove(); root.append(bank); };
+        bank.addEventListener('click', () => { fixture.picked = true; });
+        bank.remove();
+        root.append(field, toggle);
+        fixture.toggle = toggle;
+    })()""")
+    evaluate("document.querySelector('#translations').click()")
+    wait("!document.querySelector('#translations').disabled")
+    evaluate("fixture.toggle.click()")
+    wait("fixture.bank.isConnected && !fixture.host")
+    if evaluate("!!fixture.picked"):
+        raise SystemExit('A disabled draft transfer still clicked a tile')
+    print('Draft transfer respected the saved preference')
 
 
 def check_popup(request, folder, profile):
@@ -149,7 +170,7 @@ def check_popup(request, folder, profile):
     print('Browser:', request('Browser.getVersion')['product'])
     extension = request('Extensions.loadUnpacked', path=str(folder))['id']
     url = f'chrome-extension://{extension}/popup.html'
-    options = ['translations', 'guided', 'choices', 'contractions', 'typos', 'grammar', 'synonyms']
+    options = ['translations', 'guided', 'choices', 'syncDrafts', 'contractions', 'typos', 'grammar', 'synonyms']
     defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False, hints=True,
                     personalised=False, **dict.fromkeys(options, True))
 
@@ -217,7 +238,7 @@ def check_popup(request, folder, profile):
         group.querySelector('summary').click();
         group.querySelectorAll('input').forEach(input => input.click());
     })""")
-    wait("document.querySelectorAll('details.options[open] input:enabled:not(:checked)').length === 7")
+    wait(f"document.querySelectorAll('details.options[open] input:enabled:not(:checked)').length === {len(options)}")
     # Leave one sample correction in this profile without using a real lesson.
     evaluate("""chrome.storage.local.set({
         edits: [{from: 'in', to: 'at', before: '', after: 'the school'}]
@@ -227,8 +248,9 @@ def check_popup(request, folder, profile):
         !!document.querySelector('#saved:not([hidden])') &&
         document.querySelector('#edits span')?.textContent === 'in the school → at the school'""")
     if evaluate(f"chrome.storage.local.get({json.dumps(options)})") != dict.fromkeys(options, False):
-        raise SystemExit('Exercise or matching preferences did not persist')
-    if not evaluate("document.querySelectorAll('details.options:not([open]) input:enabled:not(:checked)').length === 7"):
+        raise SystemExit('Exercise, draft, or matching preferences did not persist')
+    collapsed = "document.querySelectorAll('details.options:not([open]) input:enabled:not(:checked)').length"
+    if evaluate(collapsed) != len(options):
         raise SystemExit('Collapsed settings did not restore the saved preferences')
     print('A second popup read the changed setting and one sample correction')
 

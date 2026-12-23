@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wordSense,
-  wrongMeaning, mistakeTile, reviewWord, languageKey
+  wrongMeaning, mistakeTile, reviewWord, languageKey, draftTiles
 } = require('../extension/matcher.js');
 
 test('matches the whole choice, preserving the original index', () => {
@@ -31,6 +31,31 @@ test('returns an ordered set of original indices and uses each tile once', () =>
   assert.equal(matchBank('very very very', bank), null);
   assert.equal(matchBank('now good extra', bank), null);
   assert.equal(matchBank('it', bank), null);
+});
+
+test('switching selects available words in order without correcting the draft', () => {
+  const labels = Object.freeze(['sono', 'scarpe', 'ci', 'Buongiorno', 'per favore', 'qui']);
+  assert.deepEqual(draftTiles('buongiorno, forse CI sono!', labels, 'it'), [3, 2, 0]);
+  assert.deepEqual(draftTiles('Buongiorno, ci sono scarpe qui, per favore?', labels, 'it'), [3, 2, 0, 1, 5, 4]);
+  assert.deepEqual(draftTiles('per sconosciuto favore', labels, 'it'), []);
+  assert.deepEqual(draftTiles('the dressing room', ['the', 'fitting', 'room'], 'en'), [0, 2]);
+  assert.deepEqual(draftTiles('anda now', ['and', 'a', 'now'], 'en'), [2]);
+  assert.deepEqual(draftTiles('', labels, 'it'), []);
+});
+
+test('a draft respects duplicate counts, overlapping phrases and ambiguous spellings', () => {
+  assert.deepEqual(draftTiles('a a a b', ['a', 'a', 'b']), [0, 1, 2]);
+  assert.deepEqual(draftTiles('a b c unknown', ['a b', 'a', 'b c']), [1, 2]);
+  assert.deepEqual(draftTiles('SIE sie Sie', ['Sie', 'sie'], 'de'), [1, 0]);
+  assert.deepEqual(draftTiles('IŞIK?', ['ışık'], 'tr'), [0]);
+  assert.deepEqual(draftTiles('cafe', ['café'], 'fr'), []);
+  assert.deepEqual(draftTiles('我爱NewYork咖啡', ['爱', 'New', '咖啡', 'York'], 'zh'), [0, 2]);
+});
+
+test('a draft cannot select only part of a contraction, compound or decimal', () => {
+  assert.deepEqual(draftTiles('I can’t go', ['I', 'can', 'go'], 'en'), [0, 2]);
+  assert.deepEqual(draftTiles("I'm fine", ["'m", 'fine', 'I'], 'en'), [2, 0, 1]);
+  assert.deepEqual(draftTiles('re-sign 3.14', ['re', 'sign', '3', '14'], 'en'), []);
 });
 
 test('backtracks if a longest phrase or a repeated word would strand the answer', () => {
