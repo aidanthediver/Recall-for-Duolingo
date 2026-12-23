@@ -867,6 +867,8 @@
       root.querySelector('h1').after(audio);
       const footer = next.parentElement;
       footer.remove();
+      // Force style resolution in the inserting task, before any observer.
+      assert(![...options.children].some(visible), 'Answers visible before the first inspection');
       await frame();
       assert(visible(root.querySelector('h1')) && visible(audio), 'The question or audio flashed off');
       assert(![...options.children].some(visible), 'Answers flashed before Check appeared');
@@ -876,6 +878,29 @@
       assert(![...options.children].some(visible), 'Answers appeared beside the typing field');
     });
   }
+  await check('The initial stylesheet gives the bank back if the script cannot start', () => {
+    const { options } = render(bank);
+    const guard = options.getAnimations().find(a => a.animationName === 'recall-inspect');
+    assert(guard && !visible(options), 'Missing initial guard');
+    guard.finish();
+    assert(visible(options) && visible(options.firstElementChild), 'The guard left the lesson unusable');
+  });
+  await check('A slow footer never exposes a new bank on a reused question', async () => {
+    const { root, next, options } = await start(bank);
+    root.querySelector('[data-test="hint-sentence"]').textContent = 'Another coffee, please.';
+    const footer = next.parentElement;
+    footer.remove();
+    const startTime = performance.now();
+    do {
+      await frame();
+      assert(![...options.children].some(visible), 'Tiles appeared while the footer was loading');
+    } while (performance.now() - startTime < 450);
+    stage.append(footer);
+    await frame();
+    assert(ui() && ![...options.children].some(visible), 'Tiles flashed when Check returned');
+    ui().querySelector('#reveal').click();
+    assert([...options.children].every(visible), 'Manual reveal waited for a timeout');
+  });
   await check('Replacing Check for one frame preserves typing without exposing tiles', async () => {
     const state = await start(bank);
     const input = edit('Un caffè');

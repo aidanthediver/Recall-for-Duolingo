@@ -1,3 +1,14 @@
+/* This stylesheet is installed at document_start. Cover just the new
+   alternatives until the first inspection, even before the script runs.
+   No fill mode, so the lesson recovers if the script never starts. */
+@keyframes recall-inspect {
+  from, to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+html:not([data-recall-off]) [data-test~="challenge"]
+  :is([data-test="word-bank"], [data-test="challenge-choice-card"], [data-test="challenge-choice"],
+      [data-test="challenge-judge-text"], [role="radiogroup"] [role="radio"]):not([data-recall-inspected]) {
+  animation: recall-inspect 1s linear !important;
+}
 /* Keep the prompt and audio visible while the footer or keyboard loads. */
 [data-recall-pending] :is([data-test="word-bank"], [data-test="selected-tokens"], [data-test$="-selected-tokens"],
   [data-test="challenge-choice-card"], [data-test="challenge-choice"],
