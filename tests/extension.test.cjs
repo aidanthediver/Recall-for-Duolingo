@@ -11,7 +11,7 @@ const manifest = JSON.parse(source('manifest.json'));
 test('all manifest assets exist and scripts load in the required order', () => {
   assert.equal(manifest.manifest_version, 3);
   const spec = manifest.content_scripts[0];
-  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'content.js']);
+  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'content.js']);
   const files = [...spec.js, ...spec.css, ...Object.values(manifest.icons), manifest.action.default_popup];
   for (const file of files) assert.ok(existsSync(path.join(base, file)), file);
   for (const match of source('popup.html').matchAll(/(?:src|href)="([^"]+)"/g)) {
@@ -25,7 +25,7 @@ test('scope is limited to Duolingo pages and local settings', () => {
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.content_scripts.length, 1);
   assert.deepEqual(manifest.content_scripts[0].matches, ['https://www.duolingo.com/*', 'https://duolingo.com/*']);
-  for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'popup.js']) {
+  for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'popup.js']) {
     assert.doesNotMatch(source(file), /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage)\b/);
   }
 });
