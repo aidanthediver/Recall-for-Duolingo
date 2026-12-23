@@ -10,6 +10,7 @@
   const TILE = '[data-test$="challenge-tap-token"],button[data-test*="challenge-tap-token-"]:not([data-test$="-text"])';
   const TILE_TEXT = '[data-test="challenge-tap-token-text"]';
   const OPTION = '[data-test="challenge-choice-card"],[data-test="challenge-choice"],[data-test="challenge-judge-text"]';
+  const INCOMING = ':is(' + BANK + ',' + OPTION + ',[role="radiogroup"] [role="radio"]):not([data-recall-inspected])';
   const HEADER = '[data-test="challenge-header"],[data-test="challenge-instruction"],h1,h2,[role="heading"]';
   const SENTENCE = '[data-test="hint-sentence"],[data-test="challenge-prompt"],[data-test="hint-token"]';
   const BADGE = /^new (?:words?|phrases?|grammar|concepts?|structures?|patterns?)$/i;
@@ -543,7 +544,7 @@
       setTimeout(() => {
         arrival.done = true;
         if (pending.has(root) && arrivals.get(root) === arrival) schedule();
-      }, 350);
+      }, 1000);
     }
     if (!switching && arrival.done) return;
     root.setAttribute('data-recall-pending', '');
@@ -1576,6 +1577,7 @@
 
   function reconcile() {
     clearPending();
+    document.documentElement?.toggleAttribute('data-recall-off', !settings.enabled);
     if (manualMode && (!settings.enabled || feedback())) manualMode = null;
     if (!settings.enabled) {
       pattern = null;
@@ -1595,6 +1597,11 @@
       }
     }
     const shown = all(document, ROOT).filter(visible);
+    // Release the first-paint rule before measuring native controls or
+    // transferring a draft. Mount or hold takes over in this same microtask.
+    for (const incoming of shown) {
+      for (const el of all(incoming, INCOMING)) el.setAttribute('data-recall-inspected', '');
+    }
     const root = shown.length === 1 ? shown[0] : null;
     reviewPattern(root);
     reviewAnswer(root);
@@ -1922,6 +1929,10 @@
         'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style',
         'aria-describedby', 'aria-controls', 'aria-details', 'aria-hidden']
     });
+    // An off-screen question may become visible through CSS alone.
+    window.addEventListener('animationstart', event => {
+      if (event.animationName === 'recall-inspect') schedule();
+    }, true);
     // Observe the switch before the lesson replaces the native text field.
     window.addEventListener('click', onModeClick, true);
     window.addEventListener('pointerover', onDefinition, true);
