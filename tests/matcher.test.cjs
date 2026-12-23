@@ -1391,3 +1391,11 @@ test('a numeral in one language can be a noun in another', () => {
 test('an unspecified language does not identify a course', () => {
   for (const code of ['und', 'und-Latn', 'mul', 'zxx', 'mis', '']) assert.equal(languageKey(code), '');
 });
+
+test('long draft pruning leaves overlapping phrase matches and tile reuse intact', () => {
+  const { literalBank } = require('../extension/matcher.js');
+  const tiles = ['a a a', 'a a a', 'a a', 'last', 'a'];
+  assert.deepEqual(literalBank('a a a a a a a a last', tiles, 'en'), [0, 1, 2, 3]);
+  assert.equal(literalBank('a a a a a a a a missing', tiles, 'en'), null);
+  assert.equal(literalBank('a a a a a a a a last last', tiles, 'en'), null);
+});

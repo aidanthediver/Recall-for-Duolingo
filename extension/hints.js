@@ -99,10 +99,24 @@
   }
 
   function table(model) {
-    if (!Array.isArray(model) || model.length > limit) return new Map();
-    return new Map(model.filter(row => Array.isArray(row) && row.length === 2 &&
-      typeof row[0] === 'string' && /^[a-f0-9]{16}$/.test(row[0]) &&
-      Number.isInteger(row[1]) && row[1] > 0 && row[1] <= 65535));
+    const counts = new Map();
+    if (!Array.isArray(model) || model.length > limit) return counts;
+    for (const row of model) {
+      if (Array.isArray(row) && row.length === 2 && typeof row[0] === 'string' &&
+          /^[a-f0-9]{16}$/.test(row[0]) && Number.isInteger(row[1]) && row[1] > 0 && row[1] <= 65535) {
+        counts.set(row[0], row[1]);
+      }
+    }
+    return counts;
+  }
+
+  // Storage changes replace the array. Both predictors can read the same
+  // validated index until then. Training always takes a separate copy.
+  const indices = new WeakMap();
+  function index(model) {
+    if (!Array.isArray(model)) return new Map();
+    if (!indices.has(model)) indices.set(model, table(model));
+    return indices.get(model);
   }
 
   function sample(context, answer) {
@@ -146,13 +160,19 @@
   const edgeKey = (id, edge) => id('edge', edge).slice(0, 8);
   const stemKey = (id, stem) => id('stem', stem).slice(0, 8);
 
-  function train(model, context, answer) {
+  function train(model, context, answer, observation) {
     const data = sample(context, answer);
-    if (!data) return model;
-    const { cues, words, id } = data;
+    if (!data && !observation) return model;
     const counts = table(model);
+    const learnt = data && record(counts, data);
+    if (observation) globalThis.RecallAdaptive.update(counts, observation);
+    return learnt || observation ? [...counts].slice(-limit) : model;
+  }
+
+  function record(counts, data) {
+    const { cues, words, id } = data;
     const example = id('example', ...cues, '/', ...words.map(w => w.key));
-    if (counts.has(example)) return model;
+    if (counts.has(example)) return false;
     // Each pair contributes at most once per example. Shuffled tiles and
     // distractors never contribute to word order or source associations.
     const features = new Set([example, id('total')]);
@@ -173,16 +193,13 @@
       counts.delete(key);
       counts.set(key, Math.min(65535, count + 1));
     }
-    return [...counts].slice(-limit);
+    return true;
   }
 
   function predict(...args) {
     return reviewDraft(...args)?.word || null;
   }
 
-  // Storage changes replace the whole array. Reuse its validated index
-  // between keystrokes, without sharing mutable counts with training.
-  const indices = new WeakMap();
   function reviewDraft(model, context, draft, labels, expired = () => false) {
     if (expired() || !Array.isArray(model) || !model.length || !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
@@ -190,8 +207,7 @@
     if (!data) return null;
     const { read, cues, words, id, pair } = data;
     if (expired()) return null;
-    if (!indices.has(model)) indices.set(model, table(model));
-    const counts = indices.get(model);
+    const counts = index(model);
     const count = (...parts) => counts.get(id(...parts)) || 0;
     const total = count('total');
     if (total < 3 || count('example', ...cues, '/', ...words.map(w => w.key))) return null;
@@ -324,10 +340,10 @@
     const stored = await local.get({ ...defaults, synonyms: true });
     if (!stored.enabled || stored.hints === false || stored.personalised !== true || generation !== stored.hintGeneration) return;
     const previous = active(stored);
-    const base = train(previous, context, answer);
-    // An answer already seen in this course can follow a new retry.
-    const next = observation && (!observation.approval || stored.synonyms !== false)
-      ? globalThis.RecallAdaptive.train(base, observation) : base;
+    // A repeated answer can follow a new retry. Apply both signals in a
+    // single pass over storage, even when the answer itself is a duplicate.
+    const allowed = observation?.approval && stored.synonyms === false ? null : observation;
+    const next = train(previous, context, answer, allowed);
     if (next === previous) return;
     await local.set({ hintModel: next, hintEpoch: generation });
     const latest = await local.get({ hintEpoch: '', hintGeneration: '' });
@@ -336,7 +352,7 @@
     }
   }
 
-  const api = Object.freeze({ languages, direction, locale, feature, table, limit, train, predict, reviewDraft, active, save });
+  const api = Object.freeze({ languages, direction, locale, feature, table, index, limit, train, predict, reviewDraft, active, save });
   globalThis.RecallHints = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

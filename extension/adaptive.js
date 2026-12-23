@@ -11,20 +11,20 @@
   const bank = labels => Array.isArray(labels) && labels.length > 0 && labels.length <= 40 &&
     Array.from(labels).every(valid) && labels.join(' ').length <= 1600;
 
-  function scope(context) {
+  function scope(context, pair = hints.direction(context?.source, context?.target)) {
     if (!valid(context?.prompt)) return null;
-    const pair = hints.direction(context.source, context.target);
     return pair && hash('revision', pair.key, clean(context.prompt));
   }
 
   function sample(context, draft) {
-    const prompt = scope(context);
+    const pair = hints.direction(context?.source, context?.target);
+    const prompt = scope(context, pair);
     if (!prompt || !valid(draft)) return null;
     const read = match.wordReader(context.target);
     const words = read(draft);
     const source = match.wordReader(context.source)(context.prompt);
     if (!words.length || words.length > 20 || !source.length || source.length > 20) return null;
-    const direction = hints.direction(context.source, context.target).key;
+    const direction = pair.key;
     const cues = new Set(source.map(w => w.key).filter(w => Array.from(w).length >= 3));
     for (let i = 1; i < source.length; i++) cues.add(source[i - 1].key + ' ' + source[i].key);
     const topics = [...cues].map(cue => hash('cue', direction, cue));
@@ -84,9 +84,7 @@
     return rows.size ? { rows: [...rows.values()] } : null;
   }
 
-  function train(model, observation) {
-    if (!observation) return model;
-    const counts = hints.table(model);
+  function update(counts, observation) {
     const add = (key, value = (counts.get(key) || 0) + 1) => {
       counts.delete(key);
       counts.set(key, Math.min(65535, value));
@@ -99,30 +97,31 @@
         add(id);
       }
     }
-    return [...counts].slice(-hints.limit);
   }
 
-  // The extension replaces the model on a storage change. Only share
-  // the index between reads. A training update always uses a fresh copy.
-  const cache = new WeakMap();
-  function index(model) {
-    if (!Array.isArray(model)) return new Map();
-    if (!cache.has(model)) cache.set(model, hints.table(model));
-    return cache.get(model);
+  function train(model, observation) {
+    if (!observation) return model;
+    const counts = hints.table(model);
+    update(counts, observation);
+    return [...counts].slice(-hints.limit);
   }
 
   function review(model, context, draft, labels) {
     if (!model?.length || !bank(labels)) return null;
     const data = sample(context, draft);
     if (!data) return null;
-    const counts = index(model);
+    const counts = hints.index(model);
     const count = (...parts) => counts.get(hash(...parts)) || 0;
     const { prompt, words, topics, read } = data;
     const tiles = labels.map(label => read(label).map(w => w.key));
     const available = new Set(tiles.flat());
     const options = new Set([...available, ...tiles.map(parts => parts.join(' '))]);
-    const missing = words.filter(w => !available.has(w.key) && !match.literalBank(w.raw, labels, context.target));
-    if (!missing.length || missing.length > 3) return null;
+    const missing = [];
+    for (const w of words) {
+      if (available.has(w.key) || match.literalBank(w.raw, labels, context.target)) continue;
+      if (missing.push(w) > 3) return null;
+    }
+    if (!missing.length) return null;
     const from = missing.map(w => w.key).join(' ');
     const word = missing.map(w => w.raw).join(' ');
     if (word.length > 22 || words.indexOf(missing.at(-1)) - words.indexOf(missing[0]) + 1 !== missing.length) return null;
@@ -166,7 +165,7 @@
     if (!model?.length) return null;
     const id = binding(context, draft, labels);
     if (!id) return null;
-    const counts = index(model);
+    const counts = hints.index(model);
     const length = counts.get(id);
     if (!length || length > Math.min(20, labels.length)) return null;
     const indices = [];
@@ -179,7 +178,7 @@
     return counts.has(hash(id, indices.map(i => labels[i]))) ? indices : null;
   }
 
-  const api = Object.freeze({ observe, train, review, approve, recall });
+  const api = Object.freeze({ observe, update, train, review, approve, recall });
   globalThis.RecallAdaptive = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

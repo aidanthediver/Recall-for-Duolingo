@@ -78,6 +78,9 @@
 
   function assemble(answer, options) {
     if (!answer.length) return null;
+    // Avoid exploring overlapping phrase paths when no tile can end
+    // the answer. This also bounds work for long unfinished drafts.
+    if (answer.length > 8 && !options.some(parts => parts.at(-1) === answer.at(-1))) return null;
     // Group interchangeable copies, retaining their original button indices.
     const groups = new Map();
     options.forEach((parts, i) => {
@@ -795,16 +798,28 @@
 
   // Keep the learner's spelling for display. A segmenter can separate
   // words even when the writing system does not use spaces between them.
+  const readers = new Map();
   function wordReader(lang) {
+    if (readers.has(lang)) return readers.get(lang);
     const tag = languageKey(lang) ? lang : undefined;
     const segmenter = typeof Intl.Segmenter === 'function' &&
       new Intl.Segmenter(tag, { granularity: 'word' });
-    return text => {
-      const words = segmenter
-        ? Array.from(segmenter.segment(text)).filter(part => part.isWordLike).map(part => part.segment)
-        : text.match(/[\p{L}\p{M}\p{N}]+(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*/gu) || [];
-      return words.map(raw => ({ raw, key: lower(normalise(raw), tag) }));
+    const read = text => {
+      const words = [];
+      const push = (raw, index) => words.push({ raw, key: lower(normalise(raw), tag), index });
+      if (segmenter) {
+        for (const part of segmenter.segment(text)) if (part.isWordLike) push(part.segment, part.index);
+      } else {
+        for (const part of text.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*/gu)) push(part[0], part.index);
+      }
+      return words;
     };
+    // Cache only language-specific segmenters, never lesson text.
+    if (tag) {
+      if (readers.size >= 8) readers.delete(readers.keys().next().value);
+      readers.set(tag, read);
+    }
+    return read;
   }
 
   // Only point to a word in the draft. A tile that would fit in its
