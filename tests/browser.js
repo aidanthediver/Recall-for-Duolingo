@@ -571,6 +571,27 @@
     assert(ui()?.querySelector('textarea')?.value === 'the cap is red' && state.submissions.length === 1,
       'The equivalent wording was lost or submitted twice');
   });
+  for (const guided of [true, false]) {
+    await check('A dressing room matches fitting room in ' + (guided ? 'guided' : 'familiar') + ' practice', async () => {
+      const draft = guided ? 'excuse me where is the dressing room' : 'the dressing room';
+      const sample = guided ? {
+        type: 'translate', prompt: 'Scusi, dov’è il camerino?',
+        items: ['Good', 'where', 'me', 'room', 'Excuse', 'Hello', 'fitting', 'the', 'is'],
+        correct: 'Excuse me where is the fitting room'
+      } : {
+        type: 'translate', prompt: 'il camerino', items: ['shirt', 'the', 'fitting room'],
+        correct: 'the fitting room'
+      };
+      const state = guided ? await guidedBank(sample, 'en') : await start(sample, englishBank);
+      enter(draft.replace('dressing room', 'dressing gown'), true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'An unrelated phrase selected tiles');
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(ui()?.querySelector('textarea')?.value === draft &&
+        stage.querySelector('[data-test~="blame-correct"]'), 'The accepted wording was lost');
+    });
+  }
   await check('An omitted apostrophe selects the single contracted market tile', async () => {
     const sample = {
       type: 'translate', prompt: 'C’è un mercato, vero?',

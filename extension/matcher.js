@@ -799,28 +799,59 @@
     return null;
   }
 
-  function wordSense(prompt, draft, labels, target, source) {
-    if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it') ||
+  // Keep a room name intact across tile boundaries. A theatre qualifier
+  // or another noun after “dressing” can change the sense completely.
+  const roomArticles = new Map([
+    ['il camerino', 'the'], ['un camerino', 'a'], ['i camerini', 'the'], ['dei camerini', 'some']
+  ]);
+  const room = { equivalents: ['dressing room', 'fitting room'] };
+  const rooms = { equivalents: ['dressing rooms', 'fitting rooms'] };
+
+  function changingRoom(question, answer) {
+    const source = /^(?:((?:mi scusi|scusi|scusa|scusate)(?:, ?| ))?(dov'è|dove è|dove sono) )?(.+)$/.exec(question);
+    const target = /^(?:(excuse me(?:, ?| ))?where( is|'?s| are|'?re) )?(the|a|some) (.+)$/.exec(answer);
+    if (!source || !target) return null;
+    const [, apology, where, noun] = source;
+    const [, greeting, verb, article, phrase] = target;
+    if (roomArticles.get(noun) !== article || !!apology !== !!greeting || !!where !== !!verb) return null;
+    const many = noun.endsWith('camerini');
+    if (where && ((where === 'dove sono') !== many || verb.endsWith('re') !== many)) return null;
+    const sense = many ? rooms : room;
+    if (!sense.equivalents.includes(phrase)) return null;
+    return { index: answer.match(terms).length - 2, length: 2, sense };
+  }
+
+  function wordSense(prompt, draft, labels, target, source, settings = {}) {
+    if (settings.synonyms === false || languageKey(target) !== 'en' || (source && languageKey(source) !== 'it') ||
         typeof prompt !== 'string' || prompt.length > 300 || typeof draft !== 'string' || draft.length > 300 ||
         !Array.isArray(labels) || !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
     const sentence = text => normalise(text).toLowerCase().replace(/[.!?]+$/, '');
     const text = normalise(draft);
-    const context = headwear(sentence(prompt), sentence(text), !!source);
+    const question = sentence(prompt), answer = sentence(text);
+    const context = headwear(question, answer, !!source) || changingRoom(question, answer);
     if (!context) return null;
-    const { index, sense } = context;
-    const { 0: from, index: start } = [...text.matchAll(terms)][index];
+    const { index, length = 1, sense } = context;
+    const words = [...text.matchAll(terms)];
+    const start = words[index].index;
+    const last = words[index + length - 1];
+    const end = last.index + last[0].length;
+    const from = text.slice(start, end);
     const key = from.toLowerCase();
-    const near = sense.related.includes(key);
+    const near = sense.related?.includes(key);
     if (!near && !sense.equivalents.includes(key)) return null;
     // A literal word takes priority, even inside a grouped tile. A different
     // error in the sentence is not a reason to change this word.
-    if (labels.some(label => normalise(label).toLowerCase().match(terms)?.includes(key))) return null;
+    const first = words[index][0].toLowerCase();
+    if (labels.some(label => normalise(label).toLowerCase().match(terms)?.includes(first))) return null;
     let result = null;
     for (const to of sense.equivalents) {
       if (to === key) continue;
-      const trial = text.slice(0, start) + to + text.slice(start + from.length);
-      const indices = exactBank(trial, labels, target);
+      const trial = text.slice(0, start) + to + text.slice(end);
+      // Allow a contracted question, but never chain vocabulary or grammar edits.
+      const indices = matchBank(trial, labels, target, {
+        contractions: settings.contractions, grammar: false, synonyms: false
+      });
       if (!indices) continue;
       if (result) return null;
       result = near ? { from } : { indices, from, to };

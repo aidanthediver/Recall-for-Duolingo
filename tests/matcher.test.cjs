@@ -617,6 +617,61 @@ test('a typo must be unique, leave all other words intact, and preserve accents'
   }
 });
 
+test('camerino accepts the complete equivalent room phrase in a location question', () => {
+  const prompt = 'Scusi, dov’è il camerino?';
+  const bank = ['Good', 'where', 'me', 'room', 'Excuse', 'Hello', 'fitting', 'the', 'is'];
+  const answer = { indices: [4, 2, 1, 8, 7, 6, 3], from: 'dressing room', to: 'fitting room' };
+  for (const source of ['', 'it-IT']) {
+    for (const draft of ['excuse me where is the dressing room', 'Excuse me, where’s the dressing room?',
+      'excuse me wheres the dressing room']) {
+      assert.deepEqual(wordSense(prompt, draft, bank, 'en-GB', source), answer);
+    }
+  }
+  assert.deepEqual(wordSense('Dove è il camerino?', 'Where is the fitting room?',
+    ['the dressing room', 'Where’s'], 'en', 'it'),
+    { indices: [1, 0], from: 'fitting room', to: 'dressing room' });
+  assert.deepEqual(wordSense('Scusa, dove sono i camerini?', 'Excuse me, where are the dressing rooms?',
+    ['fitting rooms', 'Excuse me', 'where are', 'the'], 'en', 'it'),
+    { indices: [1, 2, 3, 0], from: 'dressing rooms', to: 'fitting rooms' });
+  assert.equal(wordSense(prompt, 'Excuse me, where’s the dressing room?', bank, 'en', 'it',
+    { contractions: false }), null);
+  assert.deepEqual(wordSense(prompt, 'Excuse me, where is the dressing room?', bank, 'en', 'it',
+    { contractions: false }), answer);
+});
+
+test('standalone room phrases keep their article and number across tile boundaries', () => {
+  for (const [prompt, draft, labels, indices] of [
+    ['il camerino', 'the dressing room', ['room', 'the', 'fitting'], [1, 2, 0]],
+    ['un camerino', 'a dressing room', ['a', 'fitting room'], [0, 1]],
+    ['i camerini', 'the fitting rooms', ['rooms', 'the dressing'], [1, 0]],
+    ['dei camerini', 'some dressing rooms', ['some fitting rooms'], [0]]
+  ]) assert.deepEqual(wordSense(prompt, draft, labels, 'en', '').indices, indices);
+});
+
+test('room equivalents do not replace literal terms or change the sentence meaning', () => {
+  const prompt = 'Scusi, dov’è il camerino?';
+  const draft = 'Excuse me, where is the dressing room?';
+  const bank = ['Excuse', 'me', 'where', 'is', 'the', 'fitting', 'room'];
+  for (const [question, answer, labels, target = 'en', source = 'it', settings] of [
+    [prompt, draft, bank, 'en', 'it', { synonyms: false }],
+    [prompt, draft, bank, 'fr'], [prompt, draft, bank, 'en', 'es'],
+    [prompt, draft, [...bank, 'dressing']], [prompt, draft, [...bank, 'the dressing room']],
+    [prompt, draft, bank.slice(1)], [prompt, draft, [...bank.slice(0, -1), 'rooms']],
+    [prompt, 'Excuse me, where is the dressing?', bank],
+    [prompt, 'Excuse me, where is the dressing gown?', [...bank, 'gown']],
+    [prompt, 'Excuse me, where is the dressing room key?', [...bank, 'key']],
+    [prompt, 'Excuse me, where is the dressing room not?', [...bank, 'not']],
+    [prompt, 'Where is the dressing room?', bank],
+    ['Scusi, dov’è il camerino del teatro?', draft, bank],
+    ['Scusi, dov’è la sala?', draft, bank], ['Dove non è il camerino?', draft, bank],
+    ['il camerino', 'a dressing room', ['a fitting room']],
+    ['un camerino', 'the dressing room', bank],
+    ['il camerino', 'the dressing rooms', ['the fitting rooms']],
+    ['i camerini', 'the dressing room', bank],
+    ['dove sono i camerini?', 'where is the dressing room?', bank]
+  ]) assert.equal(wordSense(question, answer, labels, target, source, settings), null, String([question, answer]));
+});
+
 test('a clear headwear sense can fit an otherwise unmatched English bank', () => {
   const bank = Object.freeze(['red', 'The', 'coat', 'hat', 'is', 'hat']);
   for (const source of ['it-IT', '']) {
