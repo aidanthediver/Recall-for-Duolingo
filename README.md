@@ -21,6 +21,8 @@ Choose **Use keyboard** (or **Type instead** in guided practice) to edit your se
 
 Leave the tiles unchanged to restore your exact text, including punctuation and words without tiles. Edit the selection to replace the draft with those tiles. Switching never submits an answer. Use **Check** when you are ready.
 
+After Duolingo grades a word-bank answer typed in Recall, the field stays in place and becomes read-only. The word bank stays visible in guided practice and hidden in familiar translations. Review the feedback and choose **Continue**.
+
 Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter.
 
 English answers accept **OK** and **okay** as alternative spellings. With **Equivalent wording** on, “Yes, okay” can select **Yes**, **that’s**, and **fine** for the Italian prompt “Sì, va bene.”
@@ -31,7 +33,7 @@ Recall can also restore a missing space, as in “anda” for “and a”, when 
 
 Recall accepts some equivalent expressions when the prompt, the rest of the sentence, and the available tiles support the same meaning. For example, [cappello](https://dictionary.cambridge.org/dictionary/italian-english/cappello) can mean “hat” or “cap”. For “Il cappello è rosso”, typing “The cap is red” can select “The hat is red”. A more specific word such as “beanie” prompts a retry.
 
-Recall also matches whole phrases. For “il camerino” or “Scusi, dov’è il camerino?”, you can type “dressing room” when the tiles offer “fitting room”, or vice versa. Your draft stays visible after a correct answer.
+Recall also matches whole phrases. For “il camerino” or “Scusi, dov’è il camerino?”, you can type “dressing room” when the tiles offer “fitting room”, or vice versa.
 
 When a draft does not fit, Recall can point to one word you typed, for example, **Check “their”.** The hint leaves the answer for you to work out. If the evidence is unclear, Recall asks you to review the wording.
 
