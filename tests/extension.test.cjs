@@ -19,16 +19,21 @@ test('all manifest assets exist and scripts load in the required order', () => {
   }
 });
 
-test('scope is limited to Duolingo pages and local settings', () => {
+test('scope is limited to Duolingo learner sites and local settings', () => {
   assert.deepEqual(manifest.permissions, ['storage']);
   assert.equal(manifest.host_permissions, undefined);
+  assert.equal(manifest.optional_host_permissions, undefined);
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.content_scripts.length, 1);
   const [lesson] = manifest.content_scripts;
-  assert.deepEqual(lesson.matches, [
+  // Site language links on www.duolingo.com and www.duolingo.cn, in display order.
+  // Duolingo uses dn for Dutch and zs for Chinese.
+  const locales = 'ar bn cs de el en es fr hi hu id it ja kn ko mr dn pa pl pt ro ru sv ta te th tl tr uk ur vi zs';
+  assert.deepEqual([...lesson.matches].sort(), [
     'https://www.duolingo.com/*', 'https://duolingo.com/*',
-    'https://www.duolingo.cn/*', 'https://duolingo.cn/*'
-  ]);
+    'https://www.duolingo.cn/*', 'https://duolingo.cn/*',
+    ...locales.split(' ').map(code => `https://${code}.duolingo.com/*`)
+  ].sort());
   assert.equal(lesson.run_at, 'document_start');
   for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'popup.js']) {
     assert.doesNotMatch(source(file), /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage)\b/);

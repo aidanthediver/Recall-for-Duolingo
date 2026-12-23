@@ -12,7 +12,23 @@
   "content_scripts": [{
     "matches": [
       "https://www.duolingo.com/*", "https://duolingo.com/*",
-      "https://www.duolingo.cn/*", "https://duolingo.cn/*"
+      "https://www.duolingo.cn/*", "https://duolingo.cn/*",
+      "https://ar.duolingo.com/*", "https://bn.duolingo.com/*",
+      "https://cs.duolingo.com/*", "https://de.duolingo.com/*",
+      "https://dn.duolingo.com/*", "https://el.duolingo.com/*",
+      "https://en.duolingo.com/*", "https://es.duolingo.com/*",
+      "https://fr.duolingo.com/*", "https://hi.duolingo.com/*",
+      "https://hu.duolingo.com/*", "https://id.duolingo.com/*",
+      "https://it.duolingo.com/*", "https://ja.duolingo.com/*",
+      "https://kn.duolingo.com/*", "https://ko.duolingo.com/*",
+      "https://mr.duolingo.com/*", "https://pa.duolingo.com/*",
+      "https://pl.duolingo.com/*", "https://pt.duolingo.com/*",
+      "https://ro.duolingo.com/*", "https://ru.duolingo.com/*",
+      "https://sv.duolingo.com/*", "https://ta.duolingo.com/*",
+      "https://te.duolingo.com/*", "https://th.duolingo.com/*",
+      "https://tl.duolingo.com/*", "https://tr.duolingo.com/*",
+      "https://uk.duolingo.com/*", "https://ur.duolingo.com/*",
+      "https://vi.duolingo.com/*", "https://zs.duolingo.com/*"
     ],
     "css": ["content.css"],
     "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "content.js"],
