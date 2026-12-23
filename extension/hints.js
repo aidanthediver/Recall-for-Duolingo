@@ -320,11 +320,14 @@
       settings.hintEpoch === settings.hintGeneration ? settings.hintModel : [];
   }
 
-  async function save(local, context, answer, generation) {
-    const stored = await local.get(defaults);
+  async function save(local, context, answer, generation, observation) {
+    const stored = await local.get({ ...defaults, synonyms: true });
     if (!stored.enabled || stored.hints === false || stored.personalised !== true || generation !== stored.hintGeneration) return;
     const previous = active(stored);
-    const next = train(previous, context, answer);
+    const base = train(previous, context, answer);
+    // An answer already seen in this course can follow a new retry.
+    const next = observation && (!observation.approval || stored.synonyms !== false)
+      ? globalThis.RecallAdaptive.train(base, observation) : base;
     if (next === previous) return;
     await local.set({ hintModel: next, hintEpoch: generation });
     const latest = await local.get({ hintEpoch: '', hintGeneration: '' });
@@ -333,7 +336,7 @@
     }
   }
 
-  const api = Object.freeze({ languages, direction, locale, train, predict, reviewDraft, active, save });
+  const api = Object.freeze({ languages, direction, locale, feature, table, limit, train, predict, reviewDraft, active, save });
   globalThis.RecallHints = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
