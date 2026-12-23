@@ -66,7 +66,9 @@ A hint asks you to review your own word. Edit it, or press **Check** again to su
 
 Recall compares 47 language and script profiles in 2,162 directions. For short replies expressing agreement, it checks the prompt in the source language and the complete draft in the answer language. For instance, “是的，好的。” can match “Yes, okay” to **Yes**, **that’s**, and **fine**. A question, a negative, or an extra word blocks this substitution. When the source language is missing, the complete prompt must identify a single supported reply profile.
 
-Tests cover these replies and the isolation of [personalised hints](extension/hints.js) in every direction. They do not establish accuracy for every course or cover every synonym. Known word-order differences affect how much evidence a hint needs. Unknown patterns stay neutral.
+Greeting matching checks the start of both the prompt and your answer. For “Salve, ci sono scarpe?”, “Hi, are there shoes?” can use the **Hello** tile. “Hi, where are the shoes?” prompts a review of **where**. Some languages have only one listed greeting, and the available alternatives vary by direction.
+
+Tests cover these replies, greetings, and the isolation of [personalised hints](extension/hints.js) in every direction. They do not establish accuracy for every course or cover every synonym. Known word-order differences affect how much evidence a hint needs. Unknown patterns stay neutral.
 
 The profiles adapt Matthew S. Dryer’s [clause order](https://wals.info/chapter/81), [adposition order](https://wals.info/chapter/85), and [adjective order](https://wals.info/chapter/87) data from *WALS Online*, edited by Dryer and Haspelmath, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recall groups these descriptions into broad tendencies.
 
