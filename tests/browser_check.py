@@ -112,7 +112,7 @@ def check_exercise_settings(request, session, evaluate, wait):
         document.body.prepend(root, next);
         window.fixture = {
             bank, root, next, make,
-            get host() { return root.querySelector('[data-recall]'); },
+            get host() { return this.root.querySelector('[data-recall]'); },
             get ui() { return chrome.dom.openOrClosedShadowRoot(this.host); },
             get message() { return this.ui.querySelector('#message').textContent; },
             edit(value) {
@@ -269,6 +269,105 @@ def check_exercise_settings(request, session, evaluate, wait):
     if evaluate('fixture.skips || fixture.message') or evaluate('fixture.checks') != ['the hat is white']:
         raise SystemExit('Typo correction did not submit the white hat exactly once without Skip')
     print('Strict practice distinguished a spelling mistake from a wrong colour')
+
+    # A checked answer and a site grade are separate events. Repeat the same
+    # sentence in fresh exercises, retaining only the temporary profile.
+    evaluate("""(() => {
+        fixture.snapshot = async () => JSON.stringify((await chrome.storage.local.get('hintModel')).hintModel);
+        fixture.lesson = async (prompt, labels) => {
+            fixture.practice('PREVIOUS MISTAKE', [prompt, labels, '', '']);
+            const previous = fixture.root;
+            fixture.root = fixture.make('section', 'challenge challenge-translate');
+            fixture.root.append(...previous.children);
+            fixture.words = [];
+            fixture.checks = [];
+            fixture.before = await fixture.snapshot();
+            document.body.prepend(fixture.root);
+        };
+        fixture.grade = verdict => {
+            fixture.feedback.dataset.test = 'blame blame-' + verdict;
+            fixture.feedback.textContent = verdict;
+            fixture.next.before(fixture.feedback);
+            fixture.next.textContent = 'Continue';
+        };
+    })()""")
+
+    def lesson(prompt, tiles):
+        evaluate("fixture.root.remove()")
+        wait("!fixture.host")
+        evaluate(f"fixture.lesson({json.dumps(prompt)}, {json.dumps(tiles.split())})")
+        wait("""fixture.host?.dataset.recall === 'bank' &&
+            !document.querySelector('[role=switch]:not(:checked)')""")
+
+    def check(draft, trusted=True):
+        evaluate(f"""fixture.edit({json.dumps(draft)});
+            fixture.ui.querySelector('textarea').focus()""")
+        if trusted:
+            press_enter()
+        else:
+            evaluate("fixture.ui.querySelector('#check').click()")
+        wait('fixture.skips || fixture.checks.length || !!fixture.message')
+        if evaluate('fixture.skips'):
+            raise SystemExit(f'Strict practice penalised an uncertain answer: {draft}')
+
+    changed = "fixture.snapshot().then(value => value !== fixture.before)"
+
+    def grade(verdict, learns):
+        if evaluate(changed):
+            raise SystemExit('The model changed before the site graded the exercise')
+        evaluate(f"fixture.grade('{verdict}')")
+        wait("fixture.host?.hasAttribute('data-recall-graded')")
+        if learns:
+            wait(changed)
+        elif evaluate(changed):
+            raise SystemExit('An untrusted or incorrect answer trained the model')
+
+    for trusted, verdict in [(False, 'correct'), (True, 'incorrect'), (True, 'correct'), (True, 'correct')]:
+        lesson('La tazza è qui.', 'the cup is here')
+        check('The vase is here', trusted)
+        if not evaluate("!fixture.words.length && !!fixture.message && !/meaning/i.test(fixture.message)"):
+            raise SystemExit('An uncertain noun was submitted or learnt too early')
+        check('The cup is here', trusted)
+        if evaluate('fixture.checks') != ['the cup is here']:
+            raise SystemExit('The revised answer did not reach Check exactly once')
+        grade(verdict, trusted and verdict == 'correct')
+    lesson('La tazza è qui.', 'the cup is here')
+    check('The vase is here')
+    if not evaluate("!fixture.words.length && !fixture.checks.length && /meaning/i.test(fixture.message)"):
+        raise SystemExit('Two graded revisions should give a meaning hint without submitting')
+    print('Only trusted, positively graded revisions trained the local meaning hint')
+
+    lesson('Il divano è qui.', 'The sofa is here')
+    evaluate("""(async () => {
+        const {make, root} = fixture;
+        const token = make('span', 'hint-token', 'divano');
+        token.lang = 'it';
+        token.tabIndex = 0;
+        const tip = make('div', 'hint-tooltip');
+        tip.role = 'tooltip';
+        tip.id = 'sofa-tip';
+        token.setAttribute('aria-describedby', tip.id);
+        root.querySelector('[data-test="hint-sentence"]').replaceChildren('Il ', token, ' è qui.');
+        tip.append(make('div', 'hint-translation', 'sofa'), make('div', 'hint-translation', 'couch'));
+        document.body.append(tip);
+        token.focus();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        tip.remove();
+    })()""")
+    check('The couch is here')
+    offer = 'Use “sofa” for “couch”? Press Check again.'
+    if evaluate('fixture.words.length || fixture.checks.length') or evaluate('fixture.message') != offer:
+        raise SystemExit('A new tooltip alternative must ask before selecting tiles')
+    press_enter()
+    wait('fixture.skips || fixture.checks.length')
+    if evaluate('fixture.skips') or evaluate('fixture.checks') != ['The sofa is here']:
+        raise SystemExit('The second Check did not apply the approved alternative exactly once')
+    grade('correct', True)
+    lesson('Il divano è qui.', 'here is The sofa')
+    check('The couch is here')
+    if evaluate('fixture.checks') != ['The sofa is here']:
+        raise SystemExit('The confirmed wording did not survive a shuffled bank without the tooltip')
+    print('Confirmed a tooltip alternative and recalled it after a correct grade')
 
 
 def check_popup(request, folder, profile):

@@ -101,3 +101,19 @@ test('bounded local counts, repeated graded answers, opt-out and reset share the
   const full = Array.from({ length: hints.limit }, (_, i) => [hints.feature(String(i)), 1]);
   assert.equal(train(full, attempt).length, hints.limit);
 });
+
+test('every supported ordered pair keeps its own revisions and approvals', () => {
+  // Use the same invented strings in all profiles to isolate the direction
+  // check from the quality of any particular translation.
+  for (const source of hints.languages) for (const target of hints.languages) {
+    if (source === target) continue;
+    const context = { source, target, prompt: 'Tava' };
+    const reverse = { source: target, target: source, prompt: 'Tava' };
+    const example = observe(context, ['zako'], 'bela');
+    const model = train(twice(example), approve(context, 'bello', ['bela'], [0]));
+    assert.equal(review(model, context, 'zako', ['bela'])?.kind, 'meaning');
+    assert.equal(review(model, reverse, 'zako', ['bela']), null);
+    assert.deepEqual(recall(model, context, 'bello', ['bela']), [0]);
+    assert.equal(recall(model, reverse, 'bello', ['bela']), null);
+  }
+});

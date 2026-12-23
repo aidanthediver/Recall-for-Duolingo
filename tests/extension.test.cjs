@@ -57,6 +57,10 @@ async function feedbackFixture() {
   const script = source('content.js').replace(/\}\)\(\);\s*$/, `
     return {
       settings, reviewPattern,
+      release() {
+        current = { host: { remove() {} }, masked: [] };
+        unmount();
+      },
       begin(root, context, answer) {
         pattern = { root, prompt: promptKey(root), generation: settings.hintGeneration, context, answer };
       }
@@ -76,9 +80,9 @@ async function feedbackFixture() {
   };
   const local = { get: async () => ({ enabled: true, personalised: true, hintGeneration: 'original' }) };
   let changed;
-  const { settings, begin, reviewPattern } = vm.runInNewContext(script, {
+  const { settings, begin, reviewPattern, release } = vm.runInNewContext(script, {
     chrome: { storage: { local, onChanged: { addListener(fn) { changed = fn; } } } },
-    document, getComputedStyle: el => el, window: { addEventListener() {} },
+    document, clearTimeout, getComputedStyle: el => el, window: { addEventListener() {} },
     MutationObserver: class { observe() {} }, queueMicrotask() {},
     RecallHints: { async save(...args) { saves.push(args); } }
   });
@@ -86,7 +90,7 @@ async function feedbackFixture() {
   const context = { prompt: prompt.textContent, source: 'it', target: 'en' };
   const answer = 'a coffee';
   begin(root, context, answer);
-  return { root, prompt, marker, correct, incorrect, saves, settings, changed, reviewPattern, local, context, answer };
+  return { root, prompt, marker, correct, incorrect, saves, settings, changed, reviewPattern, release, local, context, answer };
 }
 
 test('personalised hints wait for one visible correct grade and save the same attempt once', async () => {
@@ -139,6 +143,14 @@ test('changing the exercise or opting out discards an ungraded hint attempt', as
     f.reviewPattern(f.root);
     assert.equal(f.saves.length, 0, change);
   }
+});
+
+test('a manual grade after the editor closes cannot confirm an earlier attempt', async () => {
+  const f = await feedbackFixture();
+  f.release();
+  f.correct.push(f.marker);
+  f.reviewPattern(f.root);
+  assert.equal(f.saves.length, 0);
 });
 
 test('pausing personalised hints between grades invalidates an attempt even after resuming', async () => {
