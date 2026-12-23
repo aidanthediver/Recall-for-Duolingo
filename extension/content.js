@@ -1080,7 +1080,7 @@
     const tags = new Set([lines[0], ...all(lines[0], '[lang]')].map(el => el.getAttribute('lang'))
       .filter(Boolean).map(RecallMatch.languageKey));
     if (tags.size > 1 || tags.has('')) return null;
-    return RecallMatch.wordSense(questionText(s.root), draft, s.labels, lang, [...tags][0] || '');
+    return RecallMatch.wordSense(questionText(s.root), draft, s.labels, lang, [...tags][0] || '', settings);
   }
 
   function vocabularyMistake(s, draft) {
