@@ -103,8 +103,12 @@ def compare_switches(request, session):
                 const {x, y, width, height} = el.getBoundingClientRect();
                 return [x, y, width, height];
             };
-            return [face.font, face.letterSpacing, face.color, face.textTransform, bounds(button),
-                ...Array.from(button.children, bounds)];
+            const label = button.lastElementChild;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const text = getComputedStyle(label);
+            return [face.font, text.letterSpacing, text.color, text.textTransform, text.textRendering,
+                bounds(button), ...Array.from(button.children, bounds), bounds(range)];
         })()"""
         response = request('Runtime.evaluate', session, expression=script, awaitPromise=True, returnByValue=True)
         if 'exceptionDetails' in response:
@@ -139,7 +143,16 @@ def compare_switches(request, session):
                 bottom = Math.max(bottom, y);
                 count++;
             });
-            return {count, left, right, top, bottom};
+            const sample = pixels.map(data => {
+                const rows = [];
+                for (let y = top; y <= bottom; y++) {
+                    let intensity = 0;
+                    for (let x = left; x <= right; x++) intensity += 255 - (data[y * 308 + x] & 255);
+                    rows.push(intensity);
+                }
+                return rows;
+            });
+            return {count, left, right, top, bottom, sample};
         })""" + '(' + json.dumps([expected[0], actual[0]]) + ')'
         result = request('Runtime.evaluate', session, expression=script, awaitPromise=True, returnByValue=True)
         diff = result['result'].get('value')
