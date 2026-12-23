@@ -122,6 +122,66 @@
     return null;
   }
 
+  // Switching modes can carry an unfinished answer. Never use corrections,
+  // synonyms, or a partial word to fill a gap in the learner's draft.
+  function draftTiles(input, labels, lang) {
+    if (typeof input !== 'string' || input.length > 1500 || !Array.isArray(labels) ||
+        !labels.length || labels.length > 100 ||
+        labels.some(v => typeof v !== 'string' || v.length > 500) || labels.join(' ').length > 2500) return [];
+    const draft = tokens(normalise(input), false);
+    const folded = draft.map(part => lower(part, lang));
+    const groups = new Map();
+    labels.forEach((label, i) => {
+      const key = normalise(label);
+      if (!key) return;
+      const parts = tokens(key, false);
+      if (!groups.has(key)) groups.set(key, { parts, keys: parts.map(p => lower(p, lang)), indices: [], used: 0 });
+      groups.get(key).indices.push(i);
+    });
+    const options = [...groups.values()].sort((a, b) => b.parts.length - a.parts.length);
+    const matches = draft.map((_, pos) => {
+      const candidates = options.filter(g => g.keys.every((part, j) => folded[pos + j] === part));
+      return candidates.filter(g => g.parts.every((part, j) => draft[pos + j] === part) ||
+        !candidates.some(other => other !== g && other.parts.length === g.parts.length));
+    });
+
+    // Keep separate tiles together when they form a contraction or a
+    // decimal. Dropping a negation could reverse the learner’s meaning.
+    const joined = new Set();
+    for (let i = 1; i + 1 < draft.length; i++) {
+      if ((/^['-]$/.test(draft[i]) && word.test(draft[i - 1]) && word.test(draft[i + 1])) ||
+          (/^[.,]$/.test(draft[i]) && /\p{N}$/u.test(draft[i - 1]) && /^\p{N}/u.test(draft[i + 1]))) {
+        joined.add(i);
+        joined.add(i + 1);
+      }
+    }
+
+    // Try longer phrases first, but keep the path covering the most tokens
+    // if overlapping phrases compete for the same tile.
+    const path = [];
+    let best = [], score = 0, budget = 20000;
+    function search(pos, covered) {
+      if (--budget < 0 || covered + draft.length - pos <= score) return;
+      if (pos === draft.length) {
+        best = path.slice();
+        score = covered;
+        return;
+      }
+      for (const group of matches[pos]) {
+        if (group.used === group.indices.length) continue;
+        path.push(group.indices[group.used++]);
+        search(pos + group.parts.length, covered + group.parts.length);
+        group.used--;
+        path.pop();
+      }
+      if (joined.has(pos)) return;
+      do { pos++; } while (joined.has(pos));
+      search(pos, covered);
+    }
+    search(0, 0);
+    return best;
+  }
+
   // Expand and join English auxiliaries in both directions. Retain the
   // apostrophe on names and possessives, and never drop a negative.
   const forms = new Map();
@@ -983,7 +1043,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, wordSense, literalBank: exactBank, literalChoice: exactChoice
+    languageKey, wordReader, reviewWord, wordSense, draftTiles, literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

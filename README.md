@@ -11,13 +11,15 @@ Practise recalling translations before seeing the word bank on Duolingo’s desk
 
 ## Use
 
-A small **Word bank** or **Multiple choice** label identifies a typing field backed by hidden choices. Duolingo’s own text fields stay unchanged.
+A small **Word bank** or **Multiple choice** label identifies a typing field backed by hidden choices.
 
 - **Familiar translations** start with the tiles hidden. Choose **Use word bank** to see them or **Use keyboard** to return to typing.
 - **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**. On supported layouts, **Check** stays in Duolingo’s footer in both modes.
 - **New single words, pictures, meaning questions, chats, and blanks** keep their choices. Other supported multiple-choice exercises offer **Show choices**.
 
-Choose **Use keyboard** (or **Type instead** in guided practice) to edit your selected tiles in order. Switching keeps the tiles in place and never submits them. If you leave the selection unchanged, your draft is restored. Check applies your edits only when they match the available choices. If Recall cannot verify a selection, you can still finish with Duolingo’s controls.
+Choose **Use keyboard** (or **Type instead** in guided practice) to edit your selected tiles in order. Switching to the word bank selects available words and phrases from your draft. For example, if you type “Buongiorno, ci sono”, Recall selects **Buongiorno**, **ci**, and **sono** when available.
+
+Leave the tiles unchanged to restore your exact text, including punctuation and words without tiles. Edit the selection to replace the draft with those tiles. Switching never submits an answer. Use **Check** when you are ready.
 
 Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter.
 
@@ -40,6 +42,7 @@ Strict checks cover [selected nouns](extension/vocabulary.js) across 32 language
 Open Recall from your browser’s extensions menu. These settings start on and can be changed independently.
 
 - **Exercise types** lets you choose familiar word banks, phrases with new words, and supported multiple-choice questions. Switch a type off to use Duolingo’s controls for it.
+- **Keep answers when switching** under **Exercise types** transfers drafts between the keyboard and the word bank on supported translations. This includes Duolingo’s own keyboard. Switch it off to keep the two answers separate.
 - **Answer matching** lets you choose whether Recall accepts contractions and missing apostrophes, minor typos and missing spaces, grammar and number adjustments, and equivalent wording.
 - **Word hints** points out possible mistakes only after Check. Turn it off for a general retry message. This also pauses personalised predictions and learning without deleting your history. Strict practice and saved corrections have separate switches.
 
@@ -63,7 +66,7 @@ The profiles adapt Matthew S. Dryer’s [clause order](https://wals.info/chapter
 
 **Learn from corrections** is a separate option for English answers. It is off by default. When enabled, you can click **Remember** after Duolingo accepts an eligible correction.
 
-Recall processes the current exercise locally. It does not fetch lesson history or send training data to a server. Your browser profile stores your settings and up to 50 approved corrections. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
+Recall processes the current exercise locally. Drafts for switching modes stay in memory for the current question. It does not fetch lesson history or send training data to a server. Your browser profile stores your settings and up to 50 approved corrections. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
 
 Personalised hints use a separate table of up to 4,096 hashed patterns and counts in this browser profile. The table contains no plain-text prompts or answers. Hashing does not make the patterns anonymous. People sharing a browser profile share the model. Switch **Personalised hints** off to pause both learning and hints. Use **Clear hint history** to delete the counts without removing saved corrections.
 

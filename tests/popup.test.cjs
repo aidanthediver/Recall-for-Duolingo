@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const base = path.join(__dirname, '..', 'extension');
 const source = name => readFileSync(path.join(base, name), 'utf8');
-const options = ['translations', 'guided', 'choices', 'contractions', 'typos', 'grammar', 'synonyms'];
+const options = ['translations', 'guided', 'choices', 'syncDrafts', 'contractions', 'typos', 'grammar', 'synonyms'];
 
 async function openPopup(fail, initial = {}) {
   const controls = {};
@@ -58,7 +58,7 @@ test('toolbar loads saved preferences and saves only the changed setting', async
   assert.equal(controls.accents.disabled, false);
 });
 
-test('exercise types and matching preferences default on and persist independently', async () => {
+test('exercise types, draft transfers, and matching preferences default on and persist independently', async () => {
   const { controls, writes, values } = await openPopup(false);
   for (const key of options) {
     assert.equal(controls[key].checked, true, key);
@@ -69,7 +69,8 @@ test('exercise types and matching preferences default on and persist independent
   }
   const reopened = await openPopup(false, values);
   for (const key of options) assert.equal(reopened.controls[key].checked, false, key);
-  reopened.changed({ grammar: {}, choices: { newValue: true } }, 'local');
+  reopened.changed({ syncDrafts: {}, grammar: {}, choices: { newValue: true } }, 'local');
+  assert.equal(reopened.controls.syncDrafts.checked, true);
   assert.equal(reopened.controls.grammar.checked, true);
   assert.equal(reopened.controls.choices.checked, true);
   assert.equal(reopened.controls.typos.checked, false);
