@@ -1467,6 +1467,16 @@
     assert(state.picks.length === 5 && notice(state.root)?.textContent.includes('“anda” to “and a”'),
       'The missing space was not explained');
   });
+  await check('A final swap in a colour shows the correction without rejecting the answer', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Il cappello è bianco.',
+      items: ['is', 'white', 'the', 'hat'], correct: 'the hat is white'
+    }, englishBank);
+    enter('The hat is whiet', true);
+    await submitted(state, 'the hat is white');
+    assert(notice(state.root)?.textContent.includes('“whiet” to “white”') &&
+      ui().querySelector('textarea').value === 'The hat is whiet', 'The spelling change was hidden');
+  });
   await check('A duplicated letter is corrected once and shown with the result', async () => {
     const state = await start({
       type: 'translate', prompt: 'una fragola',

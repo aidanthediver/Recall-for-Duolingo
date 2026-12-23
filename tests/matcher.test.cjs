@@ -599,6 +599,25 @@ test('acknowledgements, agreement and contractions can be switched independently
   assert.equal(phraseMatch('Sure, there’s strawberries', bank, 'en', { contractions: false }), null);
 });
 
+test('final swaps recover a known word without repairing a wrong meaning', () => {
+  const labels = ['the', 'hat', 'is', 'white'];
+  for (const draft of ['whiet', 'WHIET', 'whiite']) {
+    assert.deepEqual(typoMatch('The hat is ' + draft, labels, 'en-GB', true),
+      { indices: [0, 1, 2, 3], from: draft, to: 'white' });
+  }
+  for (const word of ['yellow', 'whyte', 'wight', 'whit', 'whiiet']) {
+    assert.equal(typoMatch('The hat is ' + word, labels, 'en', true), null);
+  }
+  for (const [lang, draft, tile] of [
+    ['it', 'bianoc', 'bianco'], ['fr', 'roueg', 'rouge'], ['tr', 'byeaz', 'beyaz'],
+    ['es', 'amarilol', 'amarillo'], ['en', 'bleu', 'blue'], ['de', 'schwraz', 'schwarz'],
+    ['en', 'sweaetr', 'sweater'], ['it', 'maglinoe', 'maglione'], ['uk', 'біилй', 'білий']
+  ]) assert.deepEqual(typoMatch(draft, [tile], lang, true), { indices: [0], from: draft, to: tile });
+  assert.equal(typoMatch('whiet', ['white', 'whiet'], 'en', true), null);
+  assert.equal(typoMatch('the hut is whiet', labels, 'en', true), null);
+  assert.equal(typoMatch('quiet', ['quite'], 'en', true), null);
+});
+
 test('one repeated letter or adjacent swap can recover a complete answer', () => {
   const labels = Object.freeze(['of course', 'strawberry', 'now', 'a']);
   for (const word of ['strawberryy', 'sstrawberry', 'strawwberry', 'strawberrry', 'strwaberry']) {

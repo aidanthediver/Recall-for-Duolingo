@@ -164,6 +164,11 @@ def check_exercise_settings(request, session, evaluate, wait):
         raise SystemExit('A disabled draft transfer still clicked a tile')
     print('Draft transfer respected the saved preference')
 
+    def press_enter():
+        for event in ('rawKeyDown', 'keyUp'):
+            request('Input.dispatchKeyEvent', session, type=event, key='Enter', code='Enter',
+                    windowsVirtualKeyCode=13)
+
     # Exercise strict practice with a trusted Enter in this temporary profile.
     # Only the synthetic lesson handles Skip and Continue.
     evaluate("""(() => {
@@ -218,9 +223,7 @@ def check_exercise_settings(request, session, evaluate, wait):
             evaluate("""fixture.edit(fixture.draft);
                 fixture.field = fixture.ui.querySelector('textarea');
                 fixture.field.focus()""")
-            for event in ('rawKeyDown', 'keyUp'):
-                request('Input.dispatchKeyEvent', session, type=event, key='Enter', code='Enter',
-                        windowsVirtualKeyCode=13)
+            press_enter()
             if not strict:
                 wait('fixture.skips || fixture.picked || !!fixture.message')
                 if evaluate('fixture.skips || fixture.picked || fixture.field.readOnly'):
@@ -235,6 +238,34 @@ def check_exercise_settings(request, session, evaluate, wait):
                 el.checkVisibility({visibilityProperty: true, opacityProperty: true}))"""):
             raise SystemExit(f'Strict practice changed the answer or hid feedback for {sample[0]}')
     print('Strict practice requested Skip once and preserved the draft, correction, and Continue')
+
+    # Record Check without issuing a grade, so this trial cannot train the hint model.
+    evaluate(f"fixture.practice('PREVIOUS MISTAKE', {json.dumps(hat)})")
+    evaluate("""(() => {
+        fixture.words = [];
+        fixture.checks = [];
+        fixture.bank.onclick = ({target}) => {
+            fixture.words.push(target.textContent);
+            target.disabled = true;
+            fixture.next.disabled = false;
+        };
+        fixture.next.onclick = () => fixture.checks.push(fixture.words.join(' '));
+    })()""")
+    for typos in (False, True):
+        enabled = json.dumps(typos)
+        evaluate(f"chrome.storage.local.set({{typos: {enabled}}})")
+        wait(f"""fixture.host?.dataset.recall === 'bank' && document.querySelector('#typos').checked === {enabled} &&
+            !document.querySelector('[role=switch]:not(#typos):not(:checked)')""")
+        evaluate("""fixture.edit('the hat is whiet');
+            fixture.ui.querySelector('textarea').focus()""")
+        press_enter()
+        wait('fixture.skips || fixture.checks.length || !!fixture.message')
+        if not typos and not evaluate("""!fixture.skips && !fixture.words.length && !fixture.checks.length &&
+            fixture.message === 'Check “whiet”.' && !fixture.ui.querySelector('textarea').readOnly"""):
+            raise SystemExit('Strict practice did not leave the spelling mistake for review')
+    if evaluate('fixture.skips || fixture.message') or evaluate('fixture.checks') != ['the hat is white']:
+        raise SystemExit('Typo correction did not submit the white hat exactly once without Skip')
+    print('Strict practice distinguished a spelling mistake from a wrong colour')
 
 
 def check_popup(request, folder, profile):
