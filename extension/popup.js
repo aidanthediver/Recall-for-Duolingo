@@ -14,6 +14,13 @@
   const same = (a, b) => a && fields.every(field => a[field] === b[field]);
   let displayed;
   let deleting = false;
+  let statusTimer;
+
+  function notify(message, { persistent = false } = {}) {
+    clearTimeout(statusTimer);
+    status.textContent = message;
+    if (!persistent) statusTimer = setTimeout(() => { status.textContent = ''; }, 5000);
+  }
 
   function renderEdits(value) {
     const edits = Array.isArray(value) ? value.filter(edit =>
@@ -58,9 +65,9 @@
       renderEdits(remaining);
       const row = list.children[index] || list.lastElementChild;
       (row?.lastElementChild || byId('learning')).focus();
-      status.textContent = edit ? 'Correction forgotten.' : 'All corrections forgotten.';
+      notify(edit ? 'Correction forgotten.' : 'All corrections forgotten.');
     } catch {
-      status.textContent = 'Could not forget corrections. Please try again.';
+      notify('Could not forget corrections. Please try again.', { persistent: true });
     } finally {
       deleting = false;
     }
@@ -85,9 +92,9 @@
       await chrome.storage.local.set({ hintModel: [], hintGeneration: crypto.randomUUID() });
       showHistory([]);
       byId(byId('hints').checked ? 'personalised' : 'hints').focus();
-      status.textContent = 'Hint history cleared.';
+      notify('Hint history cleared.');
     } catch {
-      status.textContent = 'Could not clear hint history. Please try again.';
+      notify('Could not clear hint history. Please try again.', { persistent: true });
     } finally {
       clearHints.disabled = false;
     }
@@ -109,15 +116,15 @@
         try {
           await chrome.storage.local.set({ [key]: control.checked });
           if (key === 'hints' && !control.checked) {
-            status.textContent = 'Hints and pattern learning paused. Strict practice and saved corrections are unchanged.';
+            notify('Hints and pattern learning paused. Strict practice and saved corrections are unchanged.');
           } else if (key === 'personalised' && !control.checked) {
-            status.textContent = 'Personalised hints and pattern learning paused.';
+            notify('Personalised hints and pattern learning paused.');
           } else {
-            status.textContent = 'Setting saved in this browser profile.';
+            notify('Setting saved in this browser profile.');
           }
         } catch {
           control.checked = !control.checked;
-          status.textContent = 'Could not save this setting. Please try again.';
+          notify('Could not save this setting. Please try again.', { persistent: true });
         } finally {
           control.disabled = false;
           if (key === 'hints' || key === 'personalised') showHintSettings();
@@ -135,6 +142,6 @@
       if (changes.hints) showHintSettings();
     });
   } catch {
-    status.textContent = 'Open this panel from the installed extension.';
+    notify('Open this panel from the installed extension.', { persistent: true });
   }
 })();

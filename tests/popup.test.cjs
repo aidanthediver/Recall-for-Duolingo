@@ -11,6 +11,7 @@ const options = ['translations', 'guided', 'choices', 'contractions', 'typos', '
 async function openPopup(fail, initial = {}) {
   const controls = {};
   const writes = [];
+  const timers = new Set();
   const values = { native: false, ...initial };
   function element() {
     return {
@@ -38,11 +39,13 @@ async function openPopup(fail, initial = {}) {
     }
   };
   await vm.runInNewContext(source('popup.js'), {
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
     chrome: { storage: { local: storage, onChanged: { addListener(fn) { changed = fn; } } } },
     crypto: { randomUUID: () => '437b0c25-9c98-4c0a-8d9e-c1f853ea85cf' },
     document: { getElementById: key => controls[key], createElement: element }
   });
-  return { controls, writes, changed, values };
+  return { controls, writes, changed, values, timers };
 }
 
 test('toolbar loads saved preferences and saves only the changed setting', async () => {
@@ -84,14 +87,31 @@ test('skipping clear vocabulary mistakes is opt-in and reversible', async () => 
   assert.deepEqual(writes, [{ strict: true }, { strict: false }]);
 });
 
-test('toolbar rolls back a failed save', async () => {
-  const { controls, writes } = await openPopup(true);
+test('only the latest save notice restores the footer tip', async () => {
+  const { controls, timers } = await openPopup(false);
+  controls.accents.checked = false;
+  await controls.accents.change();
+  assert.match(controls.status.textContent, /Setting saved/);
+  const [first] = timers;
+  controls.hints.checked = false;
+  await controls.hints.change();
+  assert.match(controls.status.textContent, /paused/);
+  assert.equal(timers.has(first), false);
+  assert.equal(timers.size, 1);
+  const [restore] = timers;
+  restore();
+  assert.equal(controls.status.textContent, '');
+});
+
+test('toolbar rolls back a failed save and keeps the error visible', async () => {
+  const { controls, writes, timers } = await openPopup(true);
   controls.enabled.checked = false;
   await controls.enabled.change();
   assert.equal(controls.enabled.checked, true);
   assert.equal(controls.enabled.disabled, false);
   assert.equal(writes.length, 0);
   assert.match(controls.status.textContent, /Could not save/);
+  assert.equal(timers.size, 0);
 });
 
 const edit = { from: 'in', to: 'at', before: '', after: 'a school' };
