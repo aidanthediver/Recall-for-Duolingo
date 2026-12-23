@@ -203,8 +203,10 @@ def check_exercise_settings(request, session, evaluate, wait):
                'Okay, the t-shirt is here', 'Okay, the sweater is here.')
     shirt = ('Anche la maglietta è nera.', ['black', 'also', 'the', 'is', 'T-shirt'],
              'Also the sweater is black', 'Also the T-shirt is black.')
+    hat = ('Il cappello è bianco.', ['the', 'hat', 'is', 'white'],
+           'The hat is yellow', 'The hat is white.')
     for badge, mode, sample in [('PREVIOUS MISTAKE', 'bank', sweater), ('NEW WORD', 'guided', sweater),
-                                ('PREVIOUS MISTAKE', 'bank', shirt)]:
+                                ('PREVIOUS MISTAKE', 'bank', shirt), ('PREVIOUS MISTAKE', 'bank', hat)]:
         evaluate(f"fixture.practice('{badge}', {json.dumps(sample)})")
         for strict in (False, True):
             enabled = json.dumps(strict)

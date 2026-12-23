@@ -471,7 +471,7 @@
       if (!target) continue;
       if (!names.has(locale)) {
         const display = new Intl.DisplayNames(locale, { type: 'language', fallback: 'none' });
-        const codes = new Set([...Object.keys(RecallVocabulary), ...keyboards.keys(), 'nb']);
+        const codes = new Set([...RecallHints.languages, ...Object.keys(RecallVocabulary), ...keyboards.keys(), 'nb']);
         const table = new Map();
         for (const code of codes) {
           const name = display.of(code);
