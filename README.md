@@ -23,6 +23,8 @@ Leave the tiles unchanged to restore your exact text, including punctuation and 
 
 Recall prefers Duolingo’s keyboard. In Recall’s field, type the words in order. Accents matter.
 
+English answers accept **OK** and **okay** as alternative spellings. With **Equivalent wording** on, “Yes, okay” can select **Yes**, **that’s**, and **fine** for the Italian prompt “Sì, va bene.”
+
 Recall recognises missing apostrophes in English contractions, whether the bank offers **we’ll** or separate **we** and **will** tiles. Literal matches take priority, so “well” stays “well” when it fits. Recall leaves ambiguous readings for you to review. In other languages, it can match an omitted apostrophe when the choices supply the spelling.
 
 Recall can also restore a missing space, as in “anda” for “and a”, when only one supported split fits the available choices. Support for typos, grammar, and saved corrections varies by language.

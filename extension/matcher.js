@@ -130,6 +130,14 @@
         labels.some(v => typeof v !== 'string' || v.length > 500) || labels.join(' ').length > 2500) return [];
     const draft = tokens(normalise(input), false);
     const folded = draft.map(part => lower(part, lang));
+    if (/^en(?:-|$)/i.test(lang)) {
+      const spellings = new Set(labels.map(label => normalise(label).toLowerCase()));
+      folded.forEach((part, i) => {
+        if (spellings.has(part)) return;
+        if (part === 'ok' && spellings.has('okay')) folded[i] = 'okay';
+        if (part === 'okay' && spellings.has('ok')) folded[i] = 'ok';
+      });
+    }
     const groups = new Map();
     labels.forEach((label, i) => {
       const key = normalise(label);
@@ -286,6 +294,10 @@
     for (let i = 0; i < words.length; i++) {
       const { index, 0: raw } = words[i];
       const word = raw.toLowerCase();
+      if (english && (word === 'ok' || word === 'okay')) {
+        const spelling = word === 'okay' ? 'OK' : /^[A-Z]/.test(raw) ? 'Okay' : 'okay';
+        yield [text.slice(0, index) + spelling + text.slice(index + raw.length), expand];
+      }
       const variant = settings.grammar !== false && pluralVariant(words, i);
       if (variant) yield [text.slice(0, index) + variant + text.slice(index + raw.length), expand];
       if (settings.synonyms !== false && !index && /^(?:oh|ah)$/.test(word) && words.length >= 3 &&
@@ -881,6 +893,22 @@
     return { index: answer.match(terms).length - 2, length: 2, sense };
   }
 
+  // In a standalone “Va bene”, prefer a full reply to the shorter “fine”.
+  // Keep an explicit “Sì” on both sides, even inside a grouped tile.
+  function assent(yes, text, labels, target, settings) {
+    const answer = /^(yes(?:, ?| ))?(.+?)[.!]*$/i.exec(text);
+    if (!answer || yes !== !!answer[1]) return null;
+    const from = answer[2];
+    const wording = ["that's fine", 'that is fine', "it's fine", 'it is fine', 'okay', 'ok', 'fine']
+      .filter(phrase => settings.contractions !== false || !phrase.includes("'"));
+    if (!wording.includes(from.toLowerCase()) || matchBank(text, labels, target, settings)) return null;
+    for (const to of wording) {
+      const indices = exactBank((yes ? 'yes ' : '') + to, labels, target);
+      if (indices) return { indices, from, to };
+    }
+    return null;
+  }
+
   function wordSense(prompt, draft, labels, target, source, settings = {}) {
     if (settings.synonyms === false || languageKey(target) !== 'en' || (source && languageKey(source) !== 'it') ||
         typeof prompt !== 'string' || prompt.length > 300 || typeof draft !== 'string' || draft.length > 300 ||
@@ -888,6 +916,8 @@
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
     const sentence = text => normalise(text).toLowerCase().replace(/[.!?]+$/, '');
     const text = normalise(draft);
+    const reply = /^(sì(?:, ?| ))?va bene[.!]*$/i.exec(normalise(prompt));
+    if (reply) return assent(!!reply[1], text, labels, target, settings);
     const question = sentence(prompt), answer = sentence(text);
     const context = headwear(question, answer, !!source) || changingRoom(question, answer);
     if (!context) return null;

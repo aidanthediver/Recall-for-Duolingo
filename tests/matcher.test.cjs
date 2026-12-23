@@ -470,6 +470,24 @@ test('matches several independent contractions, including negatives and split ti
   assert.equal(matchChoice("I can't go", ['I cannot go', 'I can not go']), null);
 });
 
+test('English OK and okay are alternate spellings even with corrections off', () => {
+  const off = { typos: false, contractions: false, grammar: false, synonyms: false };
+  const bank = ['Okay', 'the', 'dress', 'is', 'here', 'sweater'];
+  assert.deepEqual(draftTiles('ok, the', bank, 'en'), [0, 1]);
+  assert.deepEqual(draftTiles('okay', ['OK'], 'en'), [0]);
+  assert.deepEqual(draftTiles('OK', ['Okay', 'OK'], 'en'), [1]);
+  assert.deepEqual(draftTiles('ok', ['Okay'], 'it'), []);
+  assert.deepEqual(matchBank('ok, the dress is here', bank, 'en', off), [0, 1, 2, 3, 4]);
+  assert.deepEqual(matchBank('Okay, the dress is here!', ['here', 'OK', 'the dress', 'is'], 'en-GB', off), [1, 2, 3, 0]);
+  assert.deepEqual(matchBank('OK, the dress is here', [...bank, 'ok'], 'en'), [6, 1, 2, 3, 4]);
+  assert.deepEqual(matchChoice('Is it okay?', ['Is it OK?', 'It is OK.'], 'en', off), [0]);
+  assert.equal(matchBank('OK, the coat is here', bank, 'en'), null);
+  for (const text of ['o', 'okey', 'okays', 'book', 'non-OK', 'okayish']) {
+    assert.equal(matchBank(text, ['OK', 'okay'], 'en'), null, text);
+  }
+  for (const lang of ['it', 'fr', '']) assert.equal(matchBank('ok', ['okay'], lang), null);
+});
+
 test('opening oh and ah are interchangeable only when the rest of the sentence fits', () => {
   const labels = ['Ah', 'I', 'need', 'a', 'mandarin', 'you', 'good evening'];
   assert.deepEqual(matchBank('Oh, I need a mandarin.', labels, 'en'), [0, 1, 2, 3, 4]);
@@ -640,6 +658,35 @@ test('a typo must be unique, leave all other words intact, and preserve accents'
   for (const labels of [[], null, [null], [''], Array(101).fill('strawberry')]) {
     assert.equal(typoMatch('strawberryy', labels, 'en', true), null);
   }
+});
+
+test('va bene prefers a complete equivalent reply and preserves an explicit yes', () => {
+  const bank = ['fine', 'Yes', 'No', 'that’s', 'here'];
+  for (const draft of ['yes, okay', 'Yes OK!', 'yes, it’s fine.']) {
+    assert.deepEqual(wordSense('Sì, va bene.', draft, bank, 'en-GB', 'it-IT').indices, [1, 3, 0]);
+  }
+  assert.deepEqual(wordSense('Sì, va bene.', 'Yes, that’s fine!', ['Yes Okay'], 'en', ''),
+    { indices: [0], from: "that's fine", to: 'okay' });
+  assert.deepEqual(wordSense('Va bene.', 'OK', ['That is', 'fine'], 'en', 'it'),
+    { indices: [0, 1], from: 'OK', to: 'that is fine' });
+  assert.deepEqual(wordSense('Sì va bene!', 'Yes, okay.', ['Fine', 'Yes'], 'en', 'it'),
+    { indices: [1, 0], from: 'okay', to: 'fine' });
+  assert.deepEqual(wordSense('Va bene.', 'Fine.', ['OK'], 'en', 'it').indices, [0]);
+});
+
+test('va bene leaves literal wording, questions, negatives and unrelated uses alone', () => {
+  const prompt = 'Sì, va bene.';
+  const bank = ['Yes', 'that’s', 'fine'];
+  for (const [question, answer, labels = bank, target = 'en', source = 'it', settings] of [
+    [prompt, 'Yes okay', [...bank, 'OK']], [prompt, 'Yes fine'], [prompt, 'Okay'],
+    [prompt, 'No, okay'], [prompt, 'Yes, that is not fine'], [prompt, 'Yes, okay?'],
+    [prompt, 'Yes okay', ['fine']], [prompt, 'Yes okay', ['Yes', 'not fine']],
+    ['Va bene.', 'Yes, okay'], ['Sì, va bene?', 'Yes okay'], ['Sì, non va bene.', 'Yes okay'],
+    ['Sì, va bene così.', 'Yes okay'], ['Sì, tutto va bene.', 'Yes okay'],
+    [prompt, 'Yes okay', bank, 'es'], [prompt, 'Yes okay', bank, 'en', 'fr'],
+    [prompt, 'Yes okay', bank, 'en', 'it', { synonyms: false }],
+    [prompt, 'Yes, it’s fine', ['Yes Okay'], 'en', 'it', { contractions: false }]
+  ]) assert.equal(wordSense(question, answer, labels, target, source, settings), null, String([question, answer]));
 });
 
 test('camerino accepts the complete equivalent room phrase in a location question', () => {

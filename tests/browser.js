@@ -598,6 +598,27 @@
         stage.querySelector('[data-test~="blame-correct"]'), 'The accepted wording was lost');
     });
   }
+  await check('OK selects Okay and leaves the chosen noun for the lesson to grade', async () => {
+    const state = await guidedBank({
+      type: 'translate', prompt: 'Va bene, il maglione è qui.',
+      items: ['the', 'here', 'Okay', 'dress', 'Ah', 'sweater', 'is'], correct: 'Okay the sweater is here'
+    }, 'en');
+    enter('ok, the dress is here', true);
+    await submitted(state, 'Okay the dress is here');
+    assert(stage.querySelector('[data-test~="blame-incorrect"]'), 'The noun was corrected automatically');
+  });
+  await check('Yes, okay maps to a complete reply for Sì, va bene', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Sì, va bene.',
+      items: ["that's", 'Yes', 'Ah', "you're", 'fine'], correct: "Yes that's fine"
+    }, englishBank);
+    enter('No, okay');
+    await frame();
+    assert(!state.picks.length && !state.submissions.length, 'The meaning of the reply changed');
+    enter('yes, okay', true);
+    await submitted(state, "Yes that's fine");
+    assert(ui()?.querySelector('textarea').value === 'yes, okay', 'The original wording was lost');
+  });
   await check('An omitted apostrophe selects the single contracted market tile', async () => {
     const sample = {
       type: 'translate', prompt: 'C’è un mercato, vero?',
