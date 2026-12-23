@@ -847,9 +847,11 @@
 
   // A dictionary gloss alone cannot distinguish a hat from a spending cap.
   // Check both sentences before considering a single vocabulary substitution.
-  const hatColours = [
-    ['rosso', 'rossi', 'red'], ['blu', 'blu', 'blue'], ['verde', 'verdi', 'green'],
-    ['nero', 'neri', 'black'], ['bianco', 'bianchi', 'white'], ['giallo', 'gialli', 'yellow']
+  // Masculine singular and plural, then feminine singular and plural.
+  const colours = [
+    ['rosso', 'rossi', 'rossa', 'rosse', 'red'], ['blu', 'blu', 'blu', 'blu', 'blue'],
+    ['verde', 'verdi', 'verde', 'verdi', 'green'], ['nero', 'neri', 'nera', 'nere', 'black'],
+    ['bianco', 'bianchi', 'bianca', 'bianche', 'white'], ['giallo', 'gialli', 'gialla', 'gialle', 'yellow']
   ];
   const hat = { equivalents: ['hat', 'cap'], related: ['beanie', 'helmet'] };
   const hats = { equivalents: ['hats', 'caps'], related: ['beanies', 'helmets'] };
@@ -861,12 +863,61 @@
       const many = source[1] === 'i cappelli';
       if (source[3] !== (many ? 'sono' : 'è') || target[2] !== (many ? 'are' : 'is') ||
           !!source[2] !== !!target[3]) return null;
-      if (!hatColours.some(row => row[many ? 1 : 0] === source[4] && row[2] === target[4])) return null;
+      if (!colours.some(row => row[many ? 1 : 0] === source[4] && row[4] === target[4])) return null;
       return { index: 1, sense: many ? hats : hat };
     }
     if (tagged && /^(?:io )?indosso un cappello$/.test(question) &&
         /^i (?:wear|am wearing) a [a-z]+$/.test(answer)) {
       return { index: answer.split(' ').length - 1, sense: hat };
+    }
+    return null;
+  }
+
+  // A jumper can be a person. Require a garment in the Italian prompt,
+  // then check the complete English wording against the same description.
+  const garments = new Set(['sweater', 'tshirt', 'dress']);
+  function garmentMatch(prompt, draft, labels, strict = false) {
+    const cue = /^(va bene(?:, ?| ))?(anche )?(il|i|la|le) ([a-z]+)(?: (è|sono) ([a-zì]+))?[.!]*$/
+      .exec(normalise(prompt).toLowerCase());
+    if (!cue) return null;
+    const [, ok, also, article, noun, verb, detail] = cue;
+    const sense = lexicon('it').forms.get(noun);
+    if (!garments.has(sense)) return null;
+    const plural = vocabulary.it[sense].split('|').indexOf(noun) % 2;
+    const form = plural + (sense === 'tshirt' ? 2 : 0);
+    if (article !== ['il', 'i', 'la', 'le'][form] || (verb && verb !== ['è', 'sono'][plural])) return null;
+    const meaning = detail === 'qui' ? 'here' : detail === 'lì' ? 'there' : colours.find(row => row[form] === detail)?.[4];
+    if (detail && !meaning) return null;
+
+    const text = normalise(draft).replace(/[.!]+$/, '').replace(/\b(ok(?:ay)?|also), ?/gi, '$1 ').replace(/, ?too$/i, ' too');
+    const from = /\bthe (t[ -]shirts?|[a-z]+)\b/i.exec(text)?.[1];
+    if (!from) return null;
+    const word = from.toLowerCase();
+    const typed = lexicon('en').forms.get(word.replace('-', ' ')) || (/^shirts?$/.test(word) && 'tshirt');
+    if (!garments.has(typed) || (typed !== sense) !== strict) return null;
+    function nouns(code) {
+      const names = vocabulary.en[code].split('|').filter((_, i) => i % 2 === plural);
+      if (code === 'tshirt') names.unshift(plural ? 't-shirts' : 't-shirt', plural ? 'shirts' : 'shirt');
+      return names;
+    }
+    function sentences(name) {
+      const subject = 'the ' + name;
+      const copula = plural ? ' are ' : ' is ';
+      const base = subject + (detail ? copula + meaning : '');
+      const clauses = also ? ['also ' + base, base + ' too'] : [base];
+      if (also && detail) clauses.push(subject + copula + 'also ' + meaning);
+      return ok ? clauses.flatMap(s => ['ok ' + s, 'okay ' + s]) : clauses;
+    }
+    if (!nouns(typed).includes(word) || !sentences(word).includes(text.toLowerCase()) ||
+        exactBank(draft, labels, 'en')) return null;
+    // In strict mode the trial only establishes that everything else fits.
+    const options = nouns(sense);
+    if (!strict) options.unshift(word);
+    for (const to of new Set(options)) {
+      for (const sentence of sentences(to)) {
+        const indices = exactBank(sentence, labels, 'en');
+        if (indices) return strict ? true : { indices, from, to };
+      }
     }
     return null;
   }
@@ -1005,6 +1056,8 @@
     const reply = equivalentReply(prompt, text, labels, source, target, settings);
     if (reply) return reply;
     if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it')) return null;
+    const garment = garmentMatch(prompt, draft, labels);
+    if (garment) return garment;
     const question = sentence(prompt), answer = sentence(text);
     const context = headwear(question, answer, !!source) || changingRoom(question, answer);
     if (!context) return null;
@@ -1092,18 +1145,33 @@
     return plausible.find(r => r.code.split('-')[0] !== target.split('-')[0]) || null;
   }
 
+  // Allow a dash only inside a recognised compound such as “T-shirt”.
+  function joinCompound(text, dictionary) {
+    if (!dictionary) return text;
+    return text.replace(/([\p{L}\p{M}]+)[-\u2010-\u2015\u2212\ufe63\uff0d]([\p{L}\p{M}]+)/gu, (word, a, b) => {
+      const form = lower(a + ' ' + b, dictionary.code);
+      return dictionary.forms.has(form) ? form : word;
+    });
+  }
+
   function contrast(prompt, draft, labels, lang, source) {
     const target = lexicon(languageKey(lang));
     if (!target || typeof prompt !== 'string' || typeof draft !== 'string' ||
         prompt.length > 300 || draft.length > 300 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 || labels.some(s => typeof s !== 'string' || !s.trim()) ||
         labels.join(' ').length > 2500) return null;
+    draft = joinCompound(draft, target);
+    if (source) prompt = joinCompound(prompt, lexicon(languageKey(source)));
     if (![prompt, draft].every(s => /^[\p{L}\p{M} ’',.!?。！？、¿¡،؟।]+$/u.test(s))) return null;
     const answer = analyse(draft, target);
     if (!answer.found.length) return null;
-    const question = readPrompt(prompt, source, target.code);
+    const italian = target.code === 'en' && (!source || languageKey(source) === 'it');
+    const garment = italian && garmentMatch(prompt, draft, labels, true);
+    const question = readPrompt(prompt, source || (garment ? 'it' : ''), target.code);
     if (!question || question.short !== answer.short || question.found.length !== answer.found.length) return null;
     const expected = question.found.map(item => item.sense);
+    if (!question.short && question.code === 'it' && target.code === 'en' &&
+        expected.some(sense => garments.has(sense)) && !garment) return null;
     const typed = answer.found.map(item => item.sense);
     if (new Set(typed).size !== typed.length || new Set(expected).size !== expected.length) return null;
     const different = typed.flatMap((sense, i) => sense === expected[i] ? [] : [i]);
@@ -1117,6 +1185,7 @@
     // another phrase is insufficient evidence for an isolated prompt.
     const variants = vocabulary[target.code][typed[i]].split('|');
     if (variants.some(form => form.includes(' ') && exactBank(form, labels, lang))) return null;
+    if (garment) return wrongOption(options, expected, target);
     const usable = question.short ? options.filter(option => option.short).flatMap(option => option.found) : available;
     const replacements = usable.filter(item => item.sense === expected[i]);
     if (!replacements.length) return null;
@@ -1126,7 +1195,8 @@
     // Retain established number checks for language pairs with known inflections.
     if (['en', 'it'].includes(question.code) && ['en', 'it'].includes(target.code)) {
       const plural = (code, item) => vocabulary[code][item.sense].split('|').indexOf(item.form) % 2;
-      if (replacements.every(item => plural(target.code, item) !== plural(question.code, question.found[i]))) return null;
+      const count = plural(question.code, question.found[i]);
+      if (replacements.every(item => plural(target.code, item) !== count)) return null;
     }
     if (!question.short) {
       if (uncertainSentence(question) || uncertainSentence(answer) ||
@@ -1144,6 +1214,10 @@
         return !!exactBank(trial.join(' '), labels, lang);
       })) return null;
     }
+    return wrongOption(options, expected, target);
+  }
+
+  function wrongOption(options, expected, target) {
     const distractor = options.findIndex(option => option.short && !expected.includes(option.found[0].sense));
     // If every noun could be correct, only a standalone article is safe.
     const fragment = options.findIndex(option => option.words.length === 1 && target.articles.has(option.words[0]));

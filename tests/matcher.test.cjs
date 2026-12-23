@@ -841,6 +841,103 @@ test('word senses leave literal tiles, conflicting language and unsupported cont
   ]) assert.equal(wordSense(question, answer, labels, target, source), null, String([question, answer, labels]));
 });
 
+test('jumper and pullover fit a maglione only in a matching clothing context', () => {
+  const prompt = 'Va bene, il maglione è qui.';
+  const bank = ['Okay', 'the', 'sweater', 'is', 'here'];
+  for (const from of ['jumper', 'pullover']) {
+    assert.deepEqual(wordSense(prompt, 'OK, the ' + from + ' is here.', bank, 'en-GB', ''),
+      { indices: [0, 1, 2, 3, 4], from, to: 'sweater' });
+  }
+  assert.deepEqual(wordSense('I maglioni sono qui.', 'The sweaters are here.', ['The jumpers', 'are here'], 'en', 'it'),
+    { indices: [0, 1], from: 'sweaters', to: 'jumpers' });
+  assert.deepEqual(wordSense('Il maglione', 'the pullover', ['the sweater'], 'en', 'it').indices, [0]);
+  const draft = 'Okay, the jumper is here';
+  for (const text of ['Okay, the dress is here', 'Okay, the T-shirt is here', 'Okay, the jumpers is here',
+    'Okay, the jumper is not here', 'The jumper is here']) {
+    assert.equal(wordSense(prompt, text, bank, 'en', 'it'), null);
+  }
+  assert.equal(wordSense(prompt, draft, bank, 'en', 'it', { synonyms: false }), null);
+  assert.equal(wordSense(prompt, draft, bank, 'en', 'fr'), null);
+  assert.equal(wordSense(prompt, draft, [...bank, 'jumper'], 'en', 'it'), null);
+  assert.equal(wordSense('Va bene, il saltatore è qui.', draft, bank, 'en', 'it'), null);
+});
+
+test('strict practice distinguishes a T-shirt or dress from a sweater without grading other errors', () => {
+  const prompt = 'Va bene, il maglione è qui.';
+  const bank = ['Okay', 'the', 'sweater', 'is', 'here'];
+  for (const tag of ['it-IT', '']) {
+    for (const noun of ['T-shirt', 't\u2011shirt', 'T\u2013shirt', 't shirt', 'tshirt', 'dress']) {
+      assert.equal(mistakeTile(prompt, 'ok, the ' + noun + ' is here.', bank, 'en', tag), 1, noun);
+    }
+    for (const draft of ['Okay, the jumper is here', 'Okay, the pullover is here', 'Okay, the sweater is here',
+      'Okay, the t-shirts is here', 'Okay, the t-shirt are here', 'Okay, the t-shirt is not here',
+      'Okay, the t-shirt is', 'The t-shirt is here', 'Okay, the t--shirt is here', 'Okay, the -dress is here',
+      'Okay, the t-shrit is here', 'Okay, the t-shirt is here?']) {
+      assert.equal(wrongMeaning(prompt, draft, bank, 'en', tag), false, draft);
+    }
+  }
+  const draft = 'Okay, the t-shirt is here';
+  assert.equal(wrongMeaning(prompt, draft, bank, 'en', 'fr'), false);
+  assert.equal(wrongMeaning(prompt, draft, [...bank, 'T-shirt'], 'en', 'it'), false);
+  assert.equal(wrongMeaning(prompt, draft, bank.slice(1), 'en', 'it'), false);
+  assert.equal(wrongMeaning('Va bene, il maglione non è qui.', draft, bank, 'en', 'it'), false);
+  assert.equal(wrongMeaning('Va bene, il maglione è lì.', draft, bank, 'en', 'it'), false);
+});
+
+test('a black maglietta accepts shirt and T-shirt without dropping anche', () => {
+  const prompt = 'Anche la maglietta è nera.';
+  const bank = ['black', 'too', 'the', 'is', 'T-shirt'];
+  const draft = 'Also the shirt is black.';
+  for (const tag of ['', 'it-IT']) {
+    assert.deepEqual(wordSense(prompt, draft, bank, 'en', tag),
+      { indices: [2, 4, 3, 0, 1], from: 'shirt', to: 't-shirt' });
+    assert.deepEqual(wordSense(prompt, 'The T-shirt is black too', ['The shirt', 'is also', 'black'], 'en', tag).indices,
+      [0, 1, 2]);
+    assert.equal(wordSense(prompt, 'Also the sweater is black', bank, 'en', tag), null);
+    assert.equal(wordSense(prompt, 'The shirt is black', bank, 'en', tag), null);
+  }
+  assert.equal(wordSense(prompt, draft, bank, 'en', 'it', { synonyms: false }), null);
+  assert.equal(wordSense('Anche la camicia è nera.', draft, bank, 'en', 'it'), null);
+  assert.equal(wordSense(prompt, draft, bank, 'en', 'es'), null);
+});
+
+test('strict practice distinguishes a sweater from a black maglietta only when the rest fits', () => {
+  const prompt = 'Anche la maglietta è nera.';
+  const draft = 'Also the sweater is black';
+  const bank = ['black', 'too', 'the', 'is', 'T-shirt'];
+  for (const tag of ['it', '']) {
+    assert.equal(mistakeTile(prompt, draft, bank, 'en', tag), 2);
+    assert.equal(wrongMeaning(prompt, draft, ['Also', 'the shirt', 'is black'], 'en', tag), true);
+    assert.equal(wrongMeaning(prompt, 'The jumper is also black', bank, 'en', tag), true);
+    for (const text of ['The sweater is black', 'Also the sweater is black too', 'Also the sweater is not black',
+      'Also the sweater is white', 'Also the sweaters are black', 'Also the shirt is black', 'The T-shirt is black too',
+      'Also the sweatter is black', 'The sweater is black too?']) {
+      assert.equal(wrongMeaning(prompt, text, bank, 'en', tag), false, text);
+    }
+  }
+  for (const options of [bank.slice(1), bank.slice(0, -1), [...bank, 'sweater'], ['the T-shirt is black']]) {
+    assert.equal(wrongMeaning(prompt, draft, options, 'en', 'it'), false);
+  }
+  assert.equal(wrongMeaning(prompt, draft, bank, 'en', 'fr'), false);
+  assert.equal(wrongMeaning('Anche la maglietta non è nera.', draft, bank, 'en', 'it'), false);
+});
+
+test('garment descriptions compose across articles, colours, number, location, and acknowledgements', () => {
+  for (const [prompt, draft, labels] of [
+    ['Anche il maglione è nero.', 'The pullover is also black.', ['Also the sweater', 'is black']],
+    ['Va bene, la maglietta è qui.', 'OK, the shirt is here.', ['Okay', 'the T-shirt', 'is here']],
+    ['Va bene, anche le magliette sono bianche.', 'Okay, the shirts are white too.', ['OK also', 'the T-shirts are white']],
+    ['I maglioni sono lì.', 'The jumpers are there.', ['The sweaters', 'are there']]
+  ]) assert.deepEqual(wordSense(prompt, draft, labels, 'en', '').indices, labels.map((_, i) => i));
+  const bank = ['The', 'T-shirts', 'are', 'red'];
+  const draft = 'The sweaters are red.';
+  assert.equal(wrongMeaning('Le magliette sono rosse.', draft, bank, 'en'), true);
+  for (const prompt of ['Le magliette sono rossi.', 'Le magliette sono nere.', 'Le magliette è rossa.',
+    'I magliette sono rosse.', 'Anche le magliette sono rosse.', 'Le magliette sono rosse?']) {
+    assert.equal(wrongMeaning(prompt, draft, bank, 'en', 'it'), false, prompt);
+  }
+});
+
 test('strict practice requires two distinct, recognised meanings and evidence in the bank', () => {
   const bank = ['a', 'pear', 'today', 'please'];
   assert.equal(wrongMeaning('Una pera.', 'A tomato', bank, 'en-GB'), true);
@@ -927,6 +1024,9 @@ test('strict checks reject language conflicts, similar wording and incomplete ev
 });
 
 test('compound nouns keep their meaning even when the first word is also a noun', () => {
+  assert.equal(wrongMeaning('un maglione', 'un tee-shirt', ['pull'], 'fr', 'it'), true);
+  assert.equal(wrongMeaning('ein T-Shirt', 'a dress', ['T-shirt'], 'en', 'de'), true);
+  assert.equal(wrongMeaning('un maglione', 'un-chien', ['pull'], 'fr', 'it'), false);
   assert.equal(wrongMeaning('une pomme de terre', 'a potato', ['apple', 'dog'], 'en', 'fr'), false);
   assert.equal(wrongMeaning('a potato', 'une pomme de terre', ['pomme', 'de', 'terre'], 'fr', 'en'), false);
   assert.equal(wrongMeaning('une pomme de terre', 'a dog', ['potato', 'cat'], 'en', 'fr'), true);

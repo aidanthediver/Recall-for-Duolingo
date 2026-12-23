@@ -12,6 +12,8 @@
       dog: 'dog|dogs', cat: 'cat|cats', horse: 'horse|horses', book: 'book|books',
       key: 'key|keys', table: 'table|tables', chair: 'chair|chairs', window: 'window|windows',
       glass: 'glass|glasses', bottle: 'bottle|bottles', fork: 'fork|forks', spoon: 'spoon|spoons',
+      sweater: 'sweater|sweaters|jumper|jumpers|pullover|pullovers',
+      tshirt: 't shirt|t shirts|tshirt|tshirts', dress: 'dress|dresses',
       school: 'school|schools', library: 'library|libraries', restaurant: 'restaurant|restaurants'
     },
     it: {
@@ -21,6 +23,7 @@
       dog: 'cane|cani', cat: 'gatto|gatti|gatta|gatte', horse: 'cavallo|cavalli', book: 'libro|libri',
       key: 'chiave|chiavi', table: 'tavolo|tavoli', chair: 'sedia|sedie', window: 'finestra|finestre',
       glass: 'bicchiere|bicchieri', bottle: 'bottiglia|bottiglie', fork: 'forchetta|forchette', spoon: 'cucchiaio|cucchiai',
+      sweater: 'maglione|maglioni', tshirt: 'maglietta|magliette', dress: 'vestito|vestiti',
       school: 'scuola|scuole', library: 'biblioteca|biblioteche', restaurant: 'ristorante|ristoranti'
     },
     es: {
@@ -30,6 +33,7 @@
       dog: 'perro|perros|perra|perras', cat: 'gato|gatos|gata|gatas', horse: 'caballo|caballos', book: 'libro|libros',
       key: 'llave|llaves', table: 'mesa|mesas', chair: 'silla|sillas', window: 'ventana|ventanas',
       glass: 'vaso|vasos', bottle: 'botella|botellas', fork: 'tenedor|tenedores', spoon: 'cuchara|cucharas',
+      sweater: 'suéter|suéteres', tshirt: 'camiseta|camisetas', dress: 'vestido|vestidos',
       school: 'escuela|escuelas|colegio|colegios', library: 'biblioteca|bibliotecas', restaurant: 'restaurante|restaurantes'
     },
     fr: {
@@ -39,6 +43,7 @@
       dog: 'chien|chiens|chienne|chiennes', cat: 'chat|chats', horse: 'cheval|chevaux', book: 'livre|livres',
       key: 'clé|clés|clef|clefs', table: 'table|tables', chair: 'chaise|chaises', window: 'fenêtre|fenêtres',
       glass: 'verre|verres', bottle: 'bouteille|bouteilles', fork: 'fourchette|fourchettes', spoon: 'cuillère|cuillères|cuiller|cuillers',
+      sweater: 'pull|pulls', tshirt: 't shirt|t shirts|tee shirt|tee shirts', dress: 'robe|robes',
       school: 'école|écoles', library: 'bibliothèque|bibliothèques', restaurant: 'restaurant|restaurants'
     },
     pt: {
@@ -48,6 +53,7 @@
       dog: 'cão|cães|cachorro|cachorros', cat: 'gato|gatos|gata|gatas', horse: 'cavalo|cavalos', book: 'livro|livros',
       key: 'chave|chaves', table: 'mesa|mesas', chair: 'cadeira|cadeiras', window: 'janela|janelas',
       glass: 'copo|copos', bottle: 'garrafa|garrafas', fork: 'garfo|garfos', spoon: 'colher|colheres',
+      sweater: 'suéter|suéteres', tshirt: 'camiseta|camisetas', dress: 'vestido|vestidos',
       school: 'escola|escolas', library: 'biblioteca|bibliotecas', restaurant: 'restaurante|restaurantes'
     },
     de: {
@@ -57,6 +63,7 @@
       dog: 'hund|hunde', cat: 'katze|katzen', horse: 'pferd|pferde', book: 'buch|bücher',
       key: 'schlüssel', table: 'tisch|tische', chair: 'stuhl|stühle', window: 'fenster',
       glass: 'glas|gläser', bottle: 'flasche|flaschen', fork: 'gabel|gabeln', spoon: 'löffel',
+      sweater: 'pullover|pulli|pullis', tshirt: 't shirt|t shirts', dress: 'kleid|kleider',
       school: 'schule|schulen', library: 'bibliothek|bibliotheken|bücherei|büchereien', restaurant: 'restaurant|restaurants'
     },
     nl: {
@@ -66,6 +73,7 @@
       dog: 'hond|honden', cat: 'kat|katten|poes|poezen', horse: 'paard|paarden', book: 'boek|boeken',
       key: 'sleutel|sleutels', table: 'tafel|tafels', chair: 'stoel|stoelen', window: 'raam|ramen',
       glass: 'glas|glazen', bottle: 'fles|flessen', fork: 'vork|vorken', spoon: 'lepel|lepels',
+      sweater: 'trui|truien', tshirt: 't shirt|t shirts', dress: 'jurk|jurken',
       school: 'school|scholen', library: 'bibliotheek|bibliotheken', restaurant: 'restaurant|restaurants'
     },
     sv: {
@@ -75,6 +83,7 @@
       dog: 'hund|hundar', cat: 'katt|katter', horse: 'häst|hästar', book: 'bok|böcker',
       key: 'nyckel|nycklar', table: 'bord', chair: 'stol|stolar', window: 'fönster',
       glass: 'glas', bottle: 'flaska|flaskor', fork: 'gaffel|gafflar', spoon: 'sked|skedar',
+      sweater: 'stickad tröja|stickade tröjor', tshirt: 't shirt|t shirts', dress: 'klänning|klänningar',
       school: 'skola|skolor', library: 'bibliotek', restaurant: 'restaurang|restauranger'
     },
     no: {
@@ -84,6 +93,7 @@
       dog: 'hund|hunder', cat: 'katt|katter', horse: 'hest|hester', book: 'bok|bøker',
       key: 'nøkkel|nøkler', table: 'bord', chair: 'stol|stoler', window: 'vindu|vinduer',
       glass: 'glass', bottle: 'flaske|flasker', fork: 'gaffel|gafler', spoon: 'skje|skjeer',
+      sweater: 'genser|gensere', tshirt: 't skjorte|t skjorter', dress: 'kjole|kjoler',
       school: 'skole|skoler', library: 'bibliotek', restaurant: 'restaurant|restauranter'
     },
     da: {
@@ -93,6 +103,7 @@
       dog: 'hund|hunde', cat: 'kat|katte', horse: 'hest|heste', book: 'bog|bøger',
       key: 'nøgle|nøgler', table: 'bord|borde', chair: 'stol|stole', window: 'vindue|vinduer',
       glass: 'glas', bottle: 'flaske|flasker', fork: 'gaffel|gafler', spoon: 'ske|skeer',
+      sweater: 'sweater|sweatere', tshirt: 't shirt|t shirts', dress: 'kjole|kjoler',
       school: 'skole|skoler', library: 'bibliotek|biblioteker', restaurant: 'restaurant|restauranter'
     },
     fi: {
@@ -102,6 +113,7 @@
       dog: 'koira|koirat', cat: 'kissa|kissat', horse: 'hevonen|hevoset', book: 'kirja|kirjat',
       key: 'avain|avaimet', table: 'pöytä|pöydät', chair: 'tuoli|tuolit', window: 'ikkuna|ikkunat',
       glass: 'lasi|lasit', bottle: 'pullo|pullot', fork: 'haarukka|haarukat', spoon: 'lusikka|lusikat',
+      sweater: 'villapaita|villapaidat', tshirt: 't paita|t paidat', dress: 'mekko|mekot',
       school: 'koulu|koulut', library: 'kirjasto|kirjastot', restaurant: 'ravintola|ravintolat'
     },
     pl: {
@@ -111,6 +123,7 @@
       dog: 'pies|psy', cat: 'kot|koty', horse: 'koń|konie', book: 'książka|książki',
       key: 'klucz|klucze', table: 'stół|stoły', chair: 'krzesło|krzesła', window: 'okno|okna',
       glass: 'szklanka|szklanki', bottle: 'butelka|butelki', fork: 'widelec|widelce', spoon: 'łyżka|łyżki',
+      sweater: 'sweter|swetry', tshirt: 't shirt|t shirty', dress: 'sukienka|sukienki',
       school: 'szkoła|szkoły', library: 'biblioteka|biblioteki', restaurant: 'restauracja|restauracje'
     },
     ru: {
@@ -120,6 +133,7 @@
       dog: 'собака|собаки|пёс|пес|псы', cat: 'кот|коты|кошка|кошки', horse: 'лошадь|лошади|конь|кони', book: 'книга|книги',
       key: 'ключ|ключи', table: 'стол|столы', chair: 'стул|стулья', window: 'окно|окна',
       glass: 'стакан|стаканы', bottle: 'бутылка|бутылки', fork: 'вилка|вилки', spoon: 'ложка|ложки',
+      sweater: 'свитер|свитеры', tshirt: 'футболка|футболки', dress: 'платье|платья',
       school: 'школа|школы', library: 'библиотека|библиотеки', restaurant: 'ресторан|рестораны'
     },
     uk: {
@@ -129,6 +143,7 @@
       dog: 'собака|собаки|пес|пси', cat: 'кіт|коти|кішка|кішки', horse: 'кінь|коні', book: 'книга|книги|книжка|книжки',
       key: 'ключ|ключі', table: 'стіл|столи', chair: 'стілець|стільці', window: 'вікно|вікна',
       glass: 'склянка|склянки', bottle: 'пляшка|пляшки', fork: 'виделка|виделки', spoon: 'ложка|ложки',
+      sweater: 'светр|светри', tshirt: 'футболка|футболки', dress: 'сукня|сукні',
       school: 'школа|школи', library: 'бібліотека|бібліотеки', restaurant: 'ресторан|ресторани'
     },
     el: {
@@ -138,6 +153,7 @@
       dog: 'σκύλος|σκύλοι|σκυλί|σκυλιά', cat: 'γάτα|γάτες|γάτος|γάτοι', horse: 'άλογο|άλογα', book: 'βιβλίο|βιβλία',
       key: 'κλειδί|κλειδιά', table: 'τραπέζι|τραπέζια', chair: 'καρέκλα|καρέκλες', window: 'παράθυρο|παράθυρα',
       glass: 'ποτήρι|ποτήρια', bottle: 'μπουκάλι|μπουκάλια', fork: 'πιρούνι|πιρούνια', spoon: 'κουτάλι|κουτάλια',
+      sweater: 'πουλόβερ', dress: 'φόρεμα|φορέματα',
       school: 'σχολείο|σχολεία', library: 'βιβλιοθήκη|βιβλιοθήκες', restaurant: 'εστιατόριο|εστιατόρια'
     },
     ro: {
@@ -147,6 +163,7 @@
       dog: 'câine|câini', cat: 'pisică|pisici', horse: 'cal|cai', book: 'carte|cărți',
       key: 'cheie|chei', table: 'masă|mese', chair: 'scaun|scaune', window: 'fereastră|ferestre',
       glass: 'pahar|pahare', bottle: 'sticlă|sticle', fork: 'furculiță|furculițe', spoon: 'lingură|linguri',
+      sweater: 'pulover|pulovere', tshirt: 'tricou|tricouri', dress: 'rochie|rochii',
       school: 'școală|școli', library: 'bibliotecă|biblioteci', restaurant: 'restaurant|restaurante'
     },
     cs: {
@@ -156,6 +173,7 @@
       dog: 'pes|psi', cat: 'kočka|kočky', horse: 'kůň|koně', book: 'kniha|knihy',
       key: 'klíč|klíče', table: 'stůl|stoly', chair: 'židle', window: 'okno|okna',
       glass: 'sklenice', bottle: 'láhev|láhve|lahev', fork: 'vidlička|vidličky', spoon: 'lžíce',
+      sweater: 'svetr|svetry', tshirt: 'tričko|trička', dress: 'šaty',
       school: 'škola|školy', library: 'knihovna|knihovny', restaurant: 'restaurace'
     },
     hu: {
@@ -165,6 +183,7 @@
       dog: 'kutya|kutyák', cat: 'macska|macskák', horse: 'ló|lovak', book: 'könyv|könyvek',
       key: 'kulcs|kulcsok', table: 'asztal|asztalok', chair: 'szék|székek', window: 'ablak|ablakok',
       glass: 'pohár|poharak', bottle: 'palack|palackok', fork: 'villa|villák', spoon: 'kanál|kanalak',
+      sweater: 'pulóver|pulóverek',
       school: 'iskola|iskolák', library: 'könyvtár|könyvtárak', restaurant: 'étterem|éttermek'
     },
     ga: {
@@ -174,6 +193,7 @@
       dog: 'madra|madraí', cat: 'cat|cait', horse: 'capall|capaill', book: 'leabhar|leabhair',
       key: 'eochair|eochracha', table: 'bord|boird', chair: 'cathaoir|cathaoireacha', window: 'fuinneog|fuinneoga',
       glass: 'gloine|gloiní', bottle: 'buidéal|buidéil', fork: 'forc|foirc', spoon: 'spúnóg|spúnóga',
+      sweater: 'geansaí', tshirt: 't léine|t léinte', dress: 'gúna',
       school: 'scoil|scoileanna', library: 'leabharlann|leabharlanna', restaurant: 'bialann|bialanna'
     },
     cy: {
@@ -183,6 +203,7 @@
       dog: 'ci|cŵn', cat: 'cath|cathod', horse: 'ceffyl|ceffylau', book: 'llyfr|llyfrau',
       key: 'allwedd|allweddi|goriad|goriadau', table: 'bwrdd|byrddau', chair: 'cadair|cadeiriau', window: 'ffenestr|ffenestri',
       glass: 'gwydr|gwydrau', bottle: 'potel|poteli', fork: 'fforc|ffyrc', spoon: 'llwy|llwyau',
+      sweater: 'siwmper', tshirt: 'crys t', dress: 'ffrog',
       school: 'ysgol|ysgolion', library: 'llyfrgell|llyfrgelloedd', restaurant: 'bwyty|bwytai'
     },
     ja: {
@@ -192,6 +213,7 @@
       dog: '犬|いぬ|イヌ', cat: '猫|ねこ|ネコ', horse: '馬|うま|ウマ', book: '本|ほん',
       key: '鍵|かぎ|カギ', table: 'テーブル', chair: '椅子|いす|イス', window: '窓|まど',
       glass: 'グラス|コップ', bottle: '瓶|びん|ビン|ボトル', fork: 'フォーク', spoon: 'スプーン',
+      sweater: 'セーター', tshirt: 'tシャツ|ティーシャツ', dress: 'ワンピース|ドレス',
       school: '学校|がっこう', library: '図書館|としょかん', restaurant: 'レストラン'
     },
     zh: {
@@ -201,6 +223,7 @@
       dog: '狗|小狗', cat: '猫|小猫', horse: '马', book: '书|书本',
       key: '钥匙', table: '桌子|餐桌', chair: '椅子', window: '窗户|窗',
       glass: '玻璃杯', bottle: '瓶子', fork: '叉子', spoon: '勺子|汤匙',
+      sweater: '毛衣', tshirt: 't恤', dress: '连衣裙',
       school: '学校', library: '图书馆', restaurant: '餐厅|餐馆'
     },
     'zh-Hant': {
@@ -210,6 +233,7 @@
       dog: '狗|小狗', cat: '貓|小貓', horse: '馬', book: '書|書本',
       key: '鑰匙', table: '桌子|餐桌', chair: '椅子', window: '窗戶|窗',
       glass: '玻璃杯', bottle: '瓶子', fork: '叉子', spoon: '勺子|湯匙',
+      sweater: '毛衣', tshirt: 't恤', dress: '連衣裙|洋裝',
       school: '學校', library: '圖書館', restaurant: '餐廳|餐館'
     },
     ko: {
@@ -219,6 +243,7 @@
       dog: '개', cat: '고양이', book: '책', key: '열쇠',
       table: '탁자|테이블|식탁', chair: '의자', window: '창문',
       glass: '유리잔', fork: '포크', spoon: '숟가락|스푼',
+      sweater: '스웨터', tshirt: '티셔츠', dress: '원피스|드레스',
       school: '학교', library: '도서관', restaurant: '식당|레스토랑'
     },
     th: {
@@ -228,6 +253,7 @@
       dog: 'สุนัข|หมา', cat: 'แมว', horse: 'ม้า', book: 'หนังสือ',
       key: 'กุญแจ|ลูกกุญแจ', table: 'โต๊ะ', chair: 'เก้าอี้', window: 'หน้าต่าง',
       glass: 'แก้วน้ำ', bottle: 'ขวด', fork: 'ส้อม', spoon: 'ช้อน',
+      sweater: 'เสื้อไหมพรม', tshirt: 'เสื้อยืด', dress: 'ชุดเดรส',
       school: 'โรงเรียน', library: 'ห้องสมุด', restaurant: 'ร้านอาหาร'
     },
     vi: {
@@ -237,6 +263,7 @@
       dog: 'chó|con chó', cat: 'mèo|con mèo', horse: 'ngựa|con ngựa', book: 'sách|quyển sách|cuốn sách',
       key: 'chìa khóa|chìa khoá', table: 'cái bàn|bàn ăn', chair: 'ghế|cái ghế', window: 'cửa sổ',
       glass: 'ly thủy tinh|cốc thủy tinh', bottle: 'chai|cái chai', fork: 'nĩa', spoon: 'thìa|muỗng',
+      sweater: 'áo len', tshirt: 'áo phông|áo thun', dress: 'váy liền',
       school: 'trường học|trường', library: 'thư viện', restaurant: 'nhà hàng'
     },
     id: {
@@ -246,6 +273,7 @@
       dog: 'anjing', cat: 'kucing', horse: 'kuda', book: 'buku',
       key: 'kunci', table: 'meja', chair: 'kursi', window: 'jendela',
       glass: 'gelas', bottle: 'botol', fork: 'garpu', spoon: 'sendok',
+      sweater: 'sweter', tshirt: 'kaus oblong|kaos oblong', dress: 'gaun',
       school: 'sekolah', library: 'perpustakaan', restaurant: 'restoran|rumah makan'
     },
     ms: {
@@ -255,6 +283,7 @@
       dog: 'anjing', cat: 'kucing', horse: 'kuda', book: 'buku',
       key: 'kunci', table: 'meja', chair: 'kerusi', window: 'tingkap',
       glass: 'gelas', bottle: 'botol', fork: 'garpu', spoon: 'sudu',
+      tshirt: 'baju t', dress: 'gaun',
       school: 'sekolah', library: 'perpustakaan', restaurant: 'restoran'
     },
     hi: {
@@ -264,6 +293,7 @@
       dog: 'कुत्ता|कुत्ते', cat: 'बिल्ली', horse: 'घोड़ा|घोड़े', book: 'किताब|पुस्तक',
       key: 'चाबी', table: 'मेज़|मेज', chair: 'कुर्सी', window: 'खिड़की',
       glass: 'गिलास', bottle: 'बोतल', spoon: 'चम्मच',
+      sweater: 'स्वेटर', tshirt: 'टी शर्ट|टीशर्ट',
       school: 'स्कूल|विद्यालय', library: 'पुस्तकालय', restaurant: 'रेस्तराँ|रेस्टोरेंट'
     },
     bn: {
@@ -273,6 +303,7 @@
       dog: 'কুকুর', cat: 'বিড়াল', horse: 'ঘোড়া', book: 'বই',
       key: 'চাবি', table: 'টেবিল', chair: 'চেয়ার', window: 'জানালা',
       glass: 'গ্লাস', bottle: 'বোতল', fork: 'কাঁটাচামচ', spoon: 'চামচ',
+      sweater: 'সোয়েটার', tshirt: 'টি শার্ট|টিশার্ট',
       school: 'স্কুল|বিদ্যালয়', library: 'গ্রন্থাগার', restaurant: 'রেস্তোরাঁ'
     },
     ar: {
@@ -282,6 +313,7 @@
       dog: 'كلب|كلاب', cat: 'قط|قطة|قطط', horse: 'حصان|أحصنة', book: 'كتاب',
       key: 'مفتاح|مفاتيح', table: 'طاولة|طاولات', chair: 'كرسي|كراسي', window: 'نافذة|نوافذ',
       glass: 'كوب زجاجي', bottle: 'زجاجة|قنينة', fork: 'شوكة', spoon: 'ملعقة',
+      sweater: 'كنزة', tshirt: 'تي شيرت|تيشيرت', dress: 'فستان|فساتين',
       school: 'مدرسة|مدارس', library: 'مكتبة', restaurant: 'مطعم|مطاعم'
     },
     he: {
@@ -291,6 +323,7 @@
       dog: 'כלב|כלבה|כלבים', cat: 'חתול|חתולה|חתולים', horse: 'סוס|סוסים', book: 'ספר|ספרים',
       key: 'מפתח|מפתחות', table: 'שולחן|שולחנות', chair: 'כיסא|כסא|כיסאות', window: 'חלון|חלונות',
       glass: 'כוס זכוכית', bottle: 'בקבוק|בקבוקים', fork: 'מזלג|מזלגות', spoon: 'כף|כפות',
+      sweater: 'סוודר|סוודרים', tshirt: 'חולצת טי', dress: 'שמלה|שמלות',
       school: 'בית ספר|בתי ספר', library: 'ספרייה|ספריה', restaurant: 'מסעדה|מסעדות'
     },
     tr: {
@@ -300,6 +333,7 @@
       dog: 'köpek|köpekler', cat: 'kedi|kediler', book: 'kitap|kitaplar',
       key: 'anahtar|anahtarlar', table: 'masa|masalar', chair: 'sandalye|sandalyeler', window: 'pencere|pencereler',
       glass: 'bardak|bardaklar', bottle: 'şişe|şişeler', fork: 'çatal|çatallar', spoon: 'kaşık|kaşıklar',
+      sweater: 'kazak|kazaklar', tshirt: 'tişört|tişörtler', dress: 'elbise|elbiseler',
       school: 'okul|okullar', library: 'kütüphane|kütüphaneler', restaurant: 'restoran|lokanta'
     },
   };

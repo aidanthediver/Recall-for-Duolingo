@@ -39,6 +39,8 @@ When a draft does not fit, Recall can point to one word you typed, for example, 
 
 **Strict vocabulary practice** is off by default. Enable it in Recall’s menu. If a clearly wrong noun is missing from the bank, Recall uses **Skip** or deliberately submits a wrong tile when Skip is absent. This may cost a heart. Duolingo controls retries.
 
+For example, in “Va bene, il maglione è qui”, **T-shirt** changes the meaning of **maglione**. With equivalent wording on, **jumper** can match **sweater** in this context. In “Anche la maglietta è nera”, **shirt** and **T-shirt** can describe the same item. **Sweater** changes the meaning.
+
 Strict checks cover [selected nouns](extension/vocabulary.js) across 32 languages. Sentence checks are more limited. If Recall cannot establish a mistake, you can edit your answer.
 
 ## Choose how to practise
