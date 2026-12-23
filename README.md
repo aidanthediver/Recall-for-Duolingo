@@ -11,7 +11,9 @@ Practise recalling translations before seeing the word bank on Duolingo’s desk
 
 ## Use
 
-A small **Word bank** or **Multiple choice** label identifies a typing field backed by hidden choices.
+The **Use word bank** switch identifies a converted translation. A small **Multiple choice** label identifies other hidden choices. Screen readers announce both formats.
+
+When Duolingo shows its own typing controls, Recall can match their text, colours, spacing, and simple vector icons on later questions in the same tab. It keeps these measurements in memory. Until a suitable reference appears, or if the layout changes, Recall uses the lesson buttons and built-in icons as a guide.
 
 - **Familiar translations** start with the tiles hidden. Recall covers incoming options before the first inspection and releases excluded exercises immediately. If the lesson controls fail to load, the options return automatically. Choose **Use word bank** to see them or **Use keyboard** to return to typing.
 - **Phrases with a new term** let you type and click tiles in the same answer. For manual selection, choose **Use tiles only**. On supported layouts, **Check** stays in Duolingo’s footer in both modes.
