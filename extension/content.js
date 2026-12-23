@@ -142,16 +142,19 @@
   const available = bank => tiles(bank).filter(el => !disabled(el) && !el.matches(PICKED));
 
   // The prompt can change in place while the page keeps its outer elements.
+  const promptText = line => typeof RecallDefinitions === 'undefined'
+    ? clean(line?.textContent || '') : RecallDefinitions.promptText(line);
+
   function promptKey(root) {
     const hints = all(root, HEADER + ',[data-test="hint-sentence"],[data-test="challenge-prompt"]');
-    return [root.getAttribute('data-test'), ...hints.map(el => clean(el.textContent))].join('\n');
+    return [root.getAttribute('data-test'), ...hints.map(promptText)].join('\n');
   }
 
   // A manual switch belongs to this question even if the site rebuilds the
   // question and footer. Compare only the prompt, never the typed answer.
   function questionText(root) {
     const line = root.querySelector('[data-test="hint-sentence"],[data-test="challenge-prompt"]');
-    return clean(line?.textContent || '');
+    return promptText(line);
   }
 
   function manualQuestion(root) {
@@ -556,6 +559,9 @@
     const old = current;
     if (!old) return;
     current = null;
+    // A later manual submission on the same prompt owns its own grade.
+    pattern = null;
+    old.retries = old.definitions = old.token = old.offer = null;
     clearTimeout(old.footerTimer);
     clearTimeout(old.gradeTimer);
     if (old.hintTask != null) cancelIdleCallback(old.hintTask);
@@ -1041,7 +1047,7 @@
     show.addEventListener('click', () => { if (!s.busy) reveal(s, { allowReturn: true, fromKeyboard: true }); });
     send.addEventListener('click', event => submit(s, event.isTrusted));
     input.addEventListener('input', () => {
-      s.reviewed = null;
+      s.reviewed = s.offer = null;
       prepareHint(s);
       message.textContent = '';
       send.disabled = s.busy || !s.next.isConnected || !input.value.trim();
@@ -1156,7 +1162,9 @@
     if (!s.bank || !s.root.matches('[data-test~="challenge-translate"]')) return null;
     const lines = all(s.root, '[data-test="hint-sentence"],[data-test="challenge-prompt"]');
     if (lines.length !== 1 || !visible(lines[0]) || lines[0].closest('[aria-hidden="true"]')) return null;
-    const tags = el => new Set([el, ...all(el, '[lang]')].map(item => item.getAttribute('lang'))
+    const tags = el => new Set([el, ...all(el, '[lang]')]
+      .filter(item => typeof RecallDefinitions === 'undefined' || !RecallDefinitions.inPanel(item))
+      .map(item => item.getAttribute('lang'))
       .filter(Boolean).map(tag => RecallHints.locale(tag.trim().replaceAll('_', '-'))));
     const source = tags(lines[0]);
     const target = tags(s.bank);
@@ -1168,7 +1176,8 @@
     const tagged = RecallMatch.languageKey(answer);
     if (!key || (tagged !== key && !(key === 'zh' && tagged === 'zh-Hant')) ||
         RecallMatch.languageKey(s.lang) !== tagged) return null;
-    const prompt = clean(lines[0].innerText || '');
+    const prompt = typeof RecallDefinitions === 'undefined'
+      ? clean(lines[0].innerText || '') : RecallDefinitions.promptText(lines[0], true);
     if (!prompt || prompt.length > 300 || prompt !== questionText(s.root)) return null;
     return { prompt, source: [...source][0], target: answer };
   }
@@ -1207,10 +1216,63 @@
     if (!grades.length) return;
     pattern = null;
     if (grades.length === 1) {
-      RecallHints.save(store.local, p.context, p.answer, p.generation).catch(() => {
+      const extra = p.observation ? [p.observation] : [];
+      RecallHints.save(store.local, p.context, p.answer, p.generation, ...extra).catch(() => {
         // Optional learning must never interrupt a lesson.
       });
     }
+  }
+
+  // Only watch the token the learner actually visits. A tooltip may be
+  // mounted later, either inside the sentence or in a separate overlay.
+  function onDefinition(event) {
+    const s = current;
+    if (!s?.bank || !event.isTrusted || !settings.synonyms || !settings.personalised ||
+        !settings.hints || s.busy || s.graded || s.carried) return;
+    const token = event.target.closest?.('[data-test="hint-token"]');
+    if (!token || !s.root.contains(token)) return;
+    s.token = token;
+    captureDefinition(s);
+    queueDefinition(s);
+  }
+
+  function queueDefinition(s) {
+    if (!s?.token || s.reading) return;
+    s.reading = true;
+    requestAnimationFrame(() => {
+      s.reading = false;
+      if (s.token) captureDefinition(s);
+    });
+  }
+
+  function captureDefinition(s) {
+    if (s !== current || s.busy || s.graded || !settings.synonyms ||
+        !s.token.matches(':hover,:focus-within') || !s.token.isConnected) {
+      s.token = null;
+      return;
+    }
+    const entry = RecallDefinitions.read(s.root, s.token);
+    if (!entry || !isCurrent(s)) return;
+    const context = hintContext(s);
+    if (!context) return;
+    const groups = s.definitions ||= [];
+    const key = JSON.stringify({ ...entry, ...context });
+    if (groups.length < 24 && !groups.some(g => JSON.stringify(g) === key)) {
+      groups.push({ ...entry, ...context });
+    }
+  }
+
+  function sameContext(a, b) {
+    return a && b && a.source === b.source && a.target === b.target && a.prompt === b.prompt;
+  }
+
+  function rememberRevision(s, context, draft) {
+    if (!context || s.carried || draft.length > 300) return;
+    if (!sameContext(s.retryContext, context)) {
+      s.retryContext = context;
+      s.retries = [];
+    }
+    s.retries = [...s.retries.filter(value => value !== draft), draft].slice(-4);
   }
 
   function unavailable(s, draft, lang, hint, sense) {
@@ -1357,23 +1419,50 @@
       vocabularyFit(s, draft);
     if (sense?.indices) indices = sense.indices;
     const context = trusted && hintContext(s);
+    const model = context && !s.carried && RecallHints.active(settings);
+    const groups = model && settings.synonyms && s.definitions;
+    let approval, recalled, supported = false;
+    if (!indices && model && settings.synonyms) {
+      supported = groups && RecallGlossary.supports(context, draft, groups, s.labels);
+      // Prefer the current definition to a previously confirmed wording.
+      // Do not reuse a past choice if today's definitions are ambiguous.
+      const fit = supported && RecallGlossary.fit(context, draft, s.labels, groups);
+      const saved = RecallAdaptive.recall(model, context, draft, s.labels);
+      if (saved && (!supported || (fit && sameWords(saved, fit.indices)))) recalled = saved;
+      if (recalled) {
+        indices = recalled;
+        forgetAttempt();
+      } else if (fit) {
+        const offer = JSON.stringify([context, draft, s.labels, fit]);
+        if (s.offer !== offer) {
+          s.offer = offer;
+          s.message.textContent = 'Use “' + fit.to + '” for “' + fit.from + '”? Press Check again.';
+          s.input.focus({ preventScroll: true });
+          return;
+        }
+        approval = RecallAdaptive.approve(context, draft, s.labels, fit.indices);
+        indices = fit.indices;
+        forgetAttempt();
+      }
+    }
+    s.offer = null;
     const generation = settings.hintGeneration;
     const started = consent;
     const ready = s.preview;
     const review = context && ready && ready.model === settings.hintModel && ready.draft === draft &&
-      ready.context.source === context.source && ready.context.target === context.target &&
-      ready.context.prompt === context.prompt && s.reviewed !== draft && ready.hint;
+      sameContext(ready.context, context) && s.reviewed !== draft && ready.hint;
     const hint = review?.word;
     // A strong local pattern can also flag a literal distractor. Let the
     // learner submit unchanged on a second Check. Never choose a substitute.
-    if (hint && indices && hint.length <= 16 && !number && !typo && !phrase && !sense) {
+    if (hint && indices && hint.length <= 16 && !number && !typo && !phrase && !sense && !approval && !recalled) {
       s.reviewed = draft;
       s.message.textContent = review.order ? 'Review word order or press Check again.' :
         'Review “' + hint + '” or press Check again.';
       s.input.focus({ preventScroll: true });
       return;
     }
-    const mistake = !indices && !sense?.from && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
+    const mistake = !indices && !supported && !sense?.from && matchLang && !s.carried && trusted &&
+      vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));
@@ -1388,8 +1477,11 @@
     }
     if (!indices) {
       if (s.bank) rememberAttempt(s, draft);
+      if (!supported && !sense?.from) rememberRevision(s, context, draft);
+      const revision = model && !supported && !sense?.from && RecallAdaptive.review(model, context, draft, s.labels);
       s.input.setAttribute('aria-invalid', 'true');
-      s.message.textContent = unavailable(s, draft, matchLang, hint, sense);
+      s.message.textContent = revision ? (revision.kind === 'spelling' ? 'Check the spelling of “' :
+        'Review the meaning of “') + revision.word + '”.' : unavailable(s, draft, matchLang, hint, sense);
       s.input.focus({ preventScroll: true });
       return;
     }
@@ -1444,8 +1536,18 @@
         const space = tileSpacing(context.target);
         const answer = indices.map(i => matchedLabels[i])
           .reduce((left, right) => left + space(left, right) + right, '');
-        // Record the actual tile wording, never the user's raw keystrokes.
-        const attempt = pattern = { root: s.root, prompt: s.prompt, generation, context, answer };
+        // Only a literal learner revision is evidence about an earlier
+        // attempt. Never teach the model a correction it supplied itself.
+        let observation = approval;
+        if (!approval && !recalled && !typo && !number && !phrase && !sense &&
+            sameContext(s.retryContext, context)) {
+          const literal = RecallMatch.literalBank(draft, matchedLabels, matchLang);
+          if (literal && sameWords(literal, indices)) {
+            observation = RecallAdaptive.observe(context, s.retries, draft);
+          }
+        }
+        s.retries = s.retryContext = s.definitions = s.token = null;
+        const attempt = pattern = { root: s.root, prompt: s.prompt, generation, context, answer, observation };
         setTimeout(() => { if (pattern === attempt) pattern = null; }, 3000);
       }
       s.next.click();
@@ -1806,6 +1908,7 @@
 
   function start() {
     new MutationObserver(records => {
+      queueDefinition(current);
       // Ignore unrelated animations, including the progress bar.
       if (records.some(({ attributeName: name, target }) =>
         (name !== 'class' && name !== 'style') || target.matches(ROOT) ||
@@ -1816,10 +1919,13 @@
     }).observe(document, {
       childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ['data-test', 'disabled', 'aria-disabled', 'aria-checked', 'hidden',
-        'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style']
+        'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style',
+        'aria-describedby', 'aria-controls', 'aria-details', 'aria-hidden']
     });
     // Observe the switch before the lesson replaces the native text field.
     window.addEventListener('click', onModeClick, true);
+    window.addEventListener('pointerover', onDefinition, true);
+    window.addEventListener('focusin', onDefinition, true);
     window.addEventListener('click', onGuidedTile, true);
     window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
     window.addEventListener('popstate', () => { manualMode = null; schedule(); });
@@ -1839,11 +1945,13 @@
         settings[key] = changes[key].newValue ?? defaults[key];
       }
       if (current) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
-      if (changes.hints || changes.personalised || changes.hintGeneration || changes.enabled) {
+      if (changes.hints || changes.personalised || changes.hintGeneration || changes.enabled || changes.synonyms) {
         consent++;
         pattern = null;
         if (current) {
-          current.preview = null;
+          if (current.offer) current.message.textContent = '';
+          current.token = current.offer = current.definitions = null;
+          current.retries = current.retryContext = current.preview = null;
           if (current.hintTask != null) cancelIdleCallback(current.hintTask);
           current.hintTask = null;
           if (!settings.hints && current.input.hasAttribute('aria-invalid')) {

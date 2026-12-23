@@ -102,11 +102,20 @@
     return [...counts].slice(-hints.limit);
   }
 
+  // The extension replaces the model on a storage change. Only share
+  // the index between reads. A training update always uses a fresh copy.
+  const cache = new WeakMap();
+  function index(model) {
+    if (!Array.isArray(model)) return new Map();
+    if (!cache.has(model)) cache.set(model, hints.table(model));
+    return cache.get(model);
+  }
+
   function review(model, context, draft, labels) {
     if (!model?.length || !bank(labels)) return null;
     const data = sample(context, draft);
     if (!data) return null;
-    const counts = hints.table(model);
+    const counts = index(model);
     const count = (...parts) => counts.get(hash(...parts)) || 0;
     const { prompt, words, topics, read } = data;
     const tiles = labels.map(label => read(label).map(w => w.key));
@@ -157,7 +166,7 @@
     if (!model?.length) return null;
     const id = binding(context, draft, labels);
     if (!id) return null;
-    const counts = hints.table(model);
+    const counts = index(model);
     const length = counts.get(id);
     if (!length || length > Math.min(20, labels.length)) return null;
     const indices = [];

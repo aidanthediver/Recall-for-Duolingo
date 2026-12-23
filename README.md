@@ -60,9 +60,21 @@ Turn on **Personalised hints** to let Recall learn from word-bank translations y
 
 Each translation direction has separate counts. Chinese to English examples cannot influence English to Chinese or Japanese to English hints. Recall needs a labelled prompt and a clear answer language. It skips personalisation when those are missing or contradictory.
 
-Recall prepares hints in spare browser time. Check uses a hint only if it is ready for the current draft. There is no time limit for answering.
+Recall prepares word-order predictions in spare browser time. It checks recent corrections locally when you press **Check**. There is no time limit for answering.
 
-A hint asks you to review your own word. Edit it, or press **Check** again to submit an unchanged answer that fits the choices. The model cannot replace a word, skip a question, or grade an answer. It needs repeated and contrasting examples. Hints can be mistaken or miss errors. Duolingo still decides whether your answer is correct.
+### Learning from retries
+
+[Recall’s local model](extension/adaptive.js) compares up to four distinct attempts with the wording you type and Duolingo accepts. A nearby spelling edit such as **whiet** to **white** suggests a typo. Repeatedly changing **vase** to **cup** can lead to **Review the meaning of “vase”.** Several guesses on the same exercise count once. A hint needs at least two consistent graded examples. Applying it to a new prompt requires evidence from different source sentences with a shared word or phrase. Conflicting evidence weakens the hint.
+
+Changing your answer cannot prove you were guessing. Predictions never trigger a strict vocabulary penalty. Automatic corrections, skipped questions, and incorrect grades do not teach the model that you revised a word successfully.
+
+A hint asks you to review your own word. Edit it, or press **Check** again to submit an unchanged answer that fits the choices. Hints can be mistaken or miss errors. Duolingo still decides whether your answer is correct.
+
+### Learning from definitions
+
+With **Word hints**, **Personalised hints**, and **Equivalent wording** on, hover over a prompt word or focus it with the keyboard to open its definitions. Recall can use visible translations that the page clearly links to that word. It does not open hints on your behalf. Missing language labels, unlinked panels, ambiguous alternatives, or an unsupported page layout can prevent a suggestion.
+
+If the definition lists **couch** and **sofa**, but the bank offers only **sofa**, Recall can ask to use that tile. Check the proposed wording, then press **Check** again to confirm, or edit your answer to cancel. The rest of your answer must fit the bank. Once Duolingo accepts the confirmed tiles, Recall can reuse them for the same prompt, translation direction, draft, and set of tiles, even if the buttons move. A correct grade confirms the submitted tiles. Two words in the same definition can still have different meanings elsewhere.
 
 ### Language coverage
 
@@ -80,7 +92,7 @@ The profiles adapt Matthew S. Dryer’s [clause order](https://wals.info/chapter
 
 Recall processes the current exercise locally. Drafts for switching modes stay in memory for the current question. It does not fetch lesson history or send training data to a server. Your browser profile stores your settings and up to 50 approved corrections. Manage them under **Saved corrections**. Duolingo and other extensions may see your input.
 
-Personalised hints use a separate table of up to 4,096 hashed patterns and counts in this browser profile. The table contains no plain-text prompts or answers. Hashing does not make the patterns anonymous. People sharing a browser profile share the model. Switch **Personalised hints** off to pause both learning and hints. Use **Clear hint history** to delete the counts without removing saved corrections.
+Personalised hints use a separate table of up to 4,096 hashed patterns and counts in this browser profile. The table contains no plain-text prompts or answers. Hashing does not make the patterns anonymous. People sharing a browser profile share the model. Switch **Personalised hints** off to pause both learning and hints. Use **Clear hint history** to delete the counts and confirmed definition matches without removing separately saved English corrections. Checked drafts and visible definitions are held in memory only for the current exercise.
 
 ## Help and development
 
