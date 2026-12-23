@@ -13,7 +13,7 @@
   </header>
   <main>
     <label class="main">
-      <span>Type from memory<small>Keep choices for chats and fill-in-the-blank tasks.</small></span>
+      <span>Type from memory<small>Keep choices for chats and gap-fill tasks.</small></span>
       <input type="checkbox" id="enabled" role="switch" checked disabled>
     </label>
     <label>
@@ -59,7 +59,7 @@
       </label>
     </details>
     <label>
-      <span>Strict vocabulary practice<small>For clear mistakes with recognised nouns, use Skip or submit a wrong tile if Skip is absent. This may cost a heart.</small></span>
+      <span>Strict vocabulary practice<small>For clear noun errors, use Skip or submit a wrong tile if Skip is absent. This may cost a heart.</small></span>
       <input type="checkbox" id="strict" role="switch" disabled>
     </label>
     <label>
@@ -72,17 +72,17 @@
       <button id="forget-all" type="button">Forget all</button>
     </details>
     <label>
-      <span>Word hints<small>Flag a word to review only after Check. Take as long as you need.</small></span>
+      <span>Word hints<small>Flag a word only after Check. No time limit.</small></span>
       <input type="checkbox" id="hints" role="switch" checked disabled>
     </label>
     <label>
-      <span>Personalised hints <span id="paused" hidden>(paused)</span><small>Learn from accepted word-bank answers in Recall. Patterns stay in this browser profile.</small></span>
+      <span>Personalised hints <span id="paused" hidden>(paused)</span><small>Learn from accepted word-bank answers. Patterns stay in this browser profile.</small></span>
       <input type="checkbox" id="personalised" role="switch" disabled>
     </label>
     <button id="clear-hints" type="button" hidden disabled>Clear hint history</button>
   </main>
   <footer>
-    <p>Press <kbd>Enter</kbd> to check. For new words, click a tile to insert it.</p>
+    <p id="tip">Press <kbd>Enter</kbd> to check. For new words, click a tile to insert it.</p>
     <p id="status" role="status"></p>
   </footer>
   <script src="popup.js"></script>

@@ -167,6 +167,14 @@ def check_popup(request, folder, profile):
                 raise SystemExit(f'Popup did not reach expected state: {condition}')
             time.sleep(0.05)
 
+    def popup_layout():
+        return evaluate("""(() => {
+            const main = document.querySelector('main');
+            const footer = document.querySelector('footer').getBoundingClientRect();
+            return [document.body.getBoundingClientRect().height, footer.top, footer.height,
+                main.scrollHeight - main.clientHeight, main.scrollWidth - main.clientWidth];
+        })()""")
+
     session = open_page(request, url)
     wait("document.readyState === 'complete' && !!document.querySelector('#enabled:enabled')")
     manifest = evaluate('chrome.runtime.getManifest()')
@@ -186,6 +194,9 @@ def check_popup(request, folder, profile):
         raise SystemExit('Unexpected hint history in a fresh profile')
     if evaluate("!!document.querySelector('details[open], dialog[open]') || !!document.querySelector('#status').textContent"):
         raise SystemExit('Unexpected prompt or expanded settings in a fresh profile')
+    layout = popup_layout()
+    if layout[0] > 600 or any(layout[3:]):
+        raise SystemExit(f'The collapsed popup requires scrolling: {layout}')
     print(f'Profile {profile}: installed Recall {version}, checked popup, icon and defaults')
     if profile == 2:
         return extension
@@ -194,6 +205,14 @@ def check_popup(request, folder, profile):
     wait("!document.querySelector('#accents').disabled")
     if evaluate("chrome.storage.local.get('accents')") != {'accents': False}:
         raise SystemExit('Setting did not persist')
+    tip = "document.querySelector('#tip').checkVisibility({visibilityProperty: true})"
+    if evaluate(tip) or not evaluate("!!document.querySelector('#status[role=status]').textContent"):
+        raise SystemExit('The save notice did not replace the footer tip')
+    if popup_layout() != layout:
+        raise SystemExit('The save notice moved the footer or added a scrollbar')
+    wait(tip)
+    if popup_layout() != layout:
+        raise SystemExit('Restoring the tip changed the popup layout')
     evaluate("""document.querySelectorAll('details.options').forEach(group => {
         group.querySelector('summary').click();
         group.querySelectorAll('input').forEach(input => input.click());
@@ -227,10 +246,15 @@ def check_popup(request, folder, profile):
     wait(f'!{toggle}.disabled && !{toggle}.checked')
     session = open_page(request, url)
     wait(f"!!document.querySelector('#personalised:enabled:not(:checked)') && !{clear}.hidden")
+    layout = popup_layout()
+    if layout[0] > 600 or any(layout[3:]):
+        raise SystemExit(f'Saved corrections and hint history require scrolling: {layout}')
     evaluate(f'{toggle}.click()')
     wait(f'!{toggle}.disabled && {toggle}.checked')
     evaluate(f'{hints}.click()')
     wait(f'!{hints}.disabled && !{hints}.checked && {toggle}.disabled && {toggle}.checked')
+    if popup_layout() != layout:
+        raise SystemExit('The longer pause message changed the popup layout')
     session = open_page(request, url)
     wait(f"!!document.querySelector('#hints:enabled:not(:checked)') && {toggle}.disabled && {toggle}.checked")
     if not evaluate(f"!{clear}.hidden && !{clear}.disabled && !document.querySelector('#paused').hidden"):
