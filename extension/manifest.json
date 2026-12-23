@@ -10,7 +10,10 @@
     "default_popup": "popup.html"
   },
   "content_scripts": [{
-    "matches": ["https://www.duolingo.com/*", "https://duolingo.com/*"],
+    "matches": [
+      "https://www.duolingo.com/*", "https://duolingo.com/*",
+      "https://www.duolingo.cn/*", "https://duolingo.cn/*"
+    ],
     "css": ["content.css"],
     "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "content.js"],
     "run_at": "document_start"
