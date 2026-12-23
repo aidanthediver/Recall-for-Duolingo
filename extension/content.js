@@ -746,6 +746,12 @@
     const draft = allowReturn ? s.input.value : '';
     // Hold the same space when switching to tiles, including any accent row.
     const height = allowReturn && s.guided ? s.host.getBoundingClientRect().height : 0;
+    if (height) {
+      const row = s.root.querySelector(SELECTED);
+      entry.collapsed = row && !row.getBoundingClientRect().height;
+      entry.height = height;
+      entry.bankTop = s.bank.getBoundingClientRect().top - s.root.getBoundingClientRect().top;
+    }
     if (allowReturn && s.bank) {
       Object.assign(entry, { labels: s.labels, lang: s.lang, guided: s.guided,
         action: clean(s.next.textContent), carried: s.carried });
@@ -777,6 +783,7 @@
       if (d?.key !== entry.key) return;
       clearSkipped();
       const changed = settings.syncDrafts && !sameWords(d.carried, entry.carried);
+      d.collapsed = entry.collapsed;
       mount(d, next, changed ? d.wording || '' : draft);
     });
     entry.root.append(entry.slot);
@@ -838,6 +845,10 @@
 
   function placeEditor(s) {
     if (s.guided) {
+      // A row that was empty and had no height before the switch would
+      // duplicate the draft and push the keyboard down on return.
+      const row = s.root.querySelector(SELECTED);
+      if (s.collapsed && row && !row.contains(s.bank) && answerOnly(row)) mask(s, row);
       s.root.append(s.host);
       return;
     }
@@ -1600,6 +1611,14 @@
         if (back.hasAttribute('data-recall-keyboard')) placeActions(skipped, next);
         if (!skipped.slot.isConnected) root.append(skipped.slot);
         if (!back.isConnected) skipped.slot.append(back);
+        // A new row of selected tiles can consume part of the editor's
+        // reserved space. Counting it twice can introduce a scrollbar.
+        const bank = skipped.height && root.querySelector(BANK);
+        if (bank) {
+          const top = bank.getBoundingClientRect().top - root.getBoundingClientRect().top;
+          const height = Math.max(0, skipped.height - Math.max(0, top - skipped.bankTop)) + 'px';
+          if (skipped.slot.style.minHeight !== height) skipped.slot.style.minHeight = height;
+        }
         const canType = d || selectionDescriptor(skipped, next);
         if (back.disabled !== !canType) {
           back.disabled = !canType;
