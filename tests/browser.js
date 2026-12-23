@@ -1389,6 +1389,44 @@
     await submitted(state, library.correct);
     assert(!dock() && visible(next) && visible(field) && next.textContent === 'Continue', 'Continue was covered');
   });
+  await check('Both footer switches share the lesson font, colour, icon size and centre', async () => {
+    const state = render(library);
+    englishBank(state);
+    const row = state.next.parentElement;
+    const skip = make('button', 'player-skip', 'Skip');
+    row.prepend(skip);
+    Object.assign(row.style, { position: 'relative', justifyContent: 'space-between', alignItems: 'flex-end' });
+    Object.assign(skip.style, { width: '150px', height: '50px', color: 'rgb(91, 106, 112)' });
+    Object.assign(state.next.style, {
+      width: '150px', height: '46px', fontFamily: 'Arial', fontWeight: '700', letterSpacing: '1px'
+    });
+    const dock = () => row.querySelector('[data-recall-dock]');
+    function compare(button) {
+      const face = getComputedStyle(button);
+      const icon = getComputedStyle(button, '::before');
+      const rect = button.getBoundingClientRect();
+      const left = skip.getBoundingClientRect();
+      const right = state.next.getBoundingClientRect();
+      assert(Math.abs(rect.left + rect.right - left.right - right.left) < 2 &&
+        Math.abs(rect.top + rect.bottom - left.top - left.bottom) < 2, 'Mode switch changed centre');
+      assert(face.color === getComputedStyle(skip).color && face.opacity === '1', 'Mode switch changed shade');
+      for (const prop of ['fontFamily', 'fontWeight', 'fontSize', 'letterSpacing', 'lineHeight']) {
+        assert(face[prop] === getComputedStyle(state.next)[prop], 'Mode switch changed ' + prop);
+      }
+      assert(icon.width === '27px' && icon.height === '19px' && face.columnGap === '10px',
+        'Mode switch changed icon size or spacing');
+    }
+    await frame();
+    const show = dock().shadowRoot.querySelector('#reveal');
+    compare(show);
+    show.click();
+    await frame();
+    const back = dock().querySelector('[data-recall-return]');
+    compare(back);
+    back.click();
+    await frame();
+    compare(dock().shadowRoot.querySelector('#reveal'));
+  });
   for (const withSkip of [true, false]) {
     await check('Guided Check stays in the native footer ' + (withSkip ? 'with' : 'without') + ' Skip', async () => {
       const state = render(library);

@@ -55,20 +55,23 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  opacity: .74;
+  padding: 4px 0 8px;
 }
 [data-recall-keyboard]::before {
   content: "";
   box-sizing: border-box;
-  width: 26px;
-  height: 18px;
+  width: 27px;
+  height: 19px;
+  translate: 0 2px;
   flex: none;
   border: 2px solid currentColor;
   border-radius: 3px;
   background:
-    linear-gradient(currentColor, currentColor) center 10px / 12px 2px no-repeat,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) center top / 4px 4px repeat-x,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) center 4px / 4px 4px repeat-x;
+    linear-gradient(currentColor, currentColor) center 11px / 11px 3px no-repeat,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) 1px 11px / 3px 3px no-repeat,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) 19px 11px / 3px 3px no-repeat,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) center top / 5px 5px repeat-x,
+    radial-gradient(circle, currentColor 1px, transparent 1.5px) center 5px / 5px 5px repeat-x;
 }
 
 /* A zero-size origin leaves both native controls in the layout. */
@@ -83,7 +86,8 @@
 }
 [data-recall-dock] > [data-recall-keyboard] {
   position: absolute;
-  translate: -50% 0;
+  translate: -50% var(--mode-offset, 0px);
+  min-height: 0;
   margin: 0;
   justify-content: center;
   pointer-events: auto;

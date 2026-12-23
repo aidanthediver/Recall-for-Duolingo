@@ -566,6 +566,15 @@
     const face = getComputedStyle(next);
     const action = typography(getComputedStyle(next.querySelector('span:not([aria-hidden="true"])') || next));
     const check = { ...action };
+    // Both mode buttons use the lesson's typography. One lives in a
+    // shadow root, so neither should depend on inherited page colours.
+    const skip = document.querySelector('[data-test="player-skip"]');
+    action.color = dark ? '#a1b1ba' : '#6b6b6b';
+    if (visible(skip)) {
+      const label = skip.querySelector('span:not([aria-hidden="true"])') || skip;
+      const colour = getComputedStyle(label).color;
+      if (colour && colour !== 'rgba(0, 0, 0, 0)') action.color = colour;
+    }
     if (parseFloat(face.borderTopLeftRadius)) check.borderRadius = face.borderTopLeftRadius;
     const rect = next.getBoundingClientRect();
     if (rect.height >= 40 && rect.height <= 64) check.minHeight = rect.height + 'px';
@@ -753,6 +762,7 @@
         for (const key of ['left', 'top', 'height', '--check-width']) target.style.removeProperty(key);
         if (s.guided) s.actions.append(s.send);
         else {
+          (s.back || s.show).style.removeProperty('--mode-offset');
           target.style.removeProperty('width');
           target.style.removeProperty('max-width');
           if (s.back) s.root.append(s.back);
@@ -790,11 +800,17 @@
     }
     const origin = s.dock.getBoundingClientRect();
     const check = next.getBoundingClientRect();
-    const start = s.guided ? check.left : skip.getBoundingClientRect().right;
+    const anchor = !s.guided && skip.getBoundingClientRect();
+    const start = s.guided ? check.left : anchor.right;
     target.style.left = (s.back ? (start + check.left) / 2 : start) - origin.left + 'px';
     target.style.top = check.top - origin.top + 'px';
     target.style.height = check.height + 'px';
     if (!s.guided) {
+      // Check can have a shorter disabled face. Centre both switches on
+      // Skip, independent of the text width and the state of Check.
+      const mode = s.back || s.show;
+      const offset = (anchor.top + anchor.bottom - check.top - check.bottom) / 2;
+      mode.style.setProperty('--mode-offset', offset + 'px');
       target.style.width = s.back ? 'max-content' : check.left - start + 'px';
       target.style.maxWidth = check.left - start + 'px';
     }
@@ -1601,8 +1617,13 @@
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
     '@container (max-width:270px){#message{height:40px}}',
     '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
-    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:6px 0;color:var(--muted);text-transform:uppercase}',
-    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal::before{content:"";width:24px;height:16px;flex:none;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}',
+    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:4px 0 8px;text-transform:uppercase;translate:0 var(--mode-offset,0px)}',
+    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal::before{content:"";width:27px;height:19px;flex:none;translate:0 2px;',
+    '--tile:linear-gradient(currentColor,currentColor);background:',
+    'var(--tile) 0 0/6px 5px,var(--tile) 9px 0/7px 5px,var(--tile) 18px 0/9px 5px,',
+    'var(--tile) 3px 7px/8px 5px,var(--tile) 14px 7px/10px 5px,',
+    'var(--tile) 0 14px/9px 5px,var(--tile) 11px 14px/6px 5px,var(--tile) 20px 14px/7px 5px;background-repeat:no-repeat}',
+    ':host([data-recall-dock]) #reveal{height:100%;min-height:0}',
     ':host([data-recall-dock]) .actions{position:absolute;justify-content:center;flex-wrap:nowrap;pointer-events:none}',
     ':host([data-recall-dock]) button{pointer-events:auto}',
     ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%;min-height:0!important}',
