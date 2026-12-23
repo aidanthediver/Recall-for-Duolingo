@@ -1467,6 +1467,15 @@
     assert(state.picks.length === 5 && notice(state.root)?.textContent.includes('“anda” to “and a”'),
       'The missing space was not explained');
   });
+  await check('A size synonym keeps the original wording and selects the matching tile', async () => {
+    const state = await start({
+      type: 'translate', prompt: 'Il cappello è grande.',
+      items: ['is', 'large', 'the', 'hat'], correct: 'the hat is large'
+    }, englishBank);
+    enter('The hat is big', true);
+    await submitted(state, 'the hat is large');
+    assert(ui().querySelector('textarea').value === 'The hat is big', 'Lost the original size description');
+  });
   await check('A final swap in a colour shows the correction without rejecting the answer', async () => {
     const state = await start({
       type: 'translate', prompt: 'Il cappello è bianco.',

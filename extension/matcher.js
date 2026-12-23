@@ -704,8 +704,8 @@
     const word = lower(from, lang);
     const code = languageKey(lang);
     const nouns = lexicon(code)?.forms;
-    const colours = palette(replyProfile(lang))?.forms;
-    const known = w => nouns?.has(w) || colours?.has(w) ||
+    const descriptions = descriptorTable(replyProfile(lang))?.forms;
+    const known = w => nouns?.has(w) || descriptions?.has(w) ||
       (code === 'en' && (englishNouns.has(w) || plurals.has(w))) || (code === 'it' && italianForms.has(w));
     if (!/^[\p{L}\p{M}]{3,40}$/u.test(word) || compact.test(word) || known(word)) return null;
     // Do not detach a vowel sign or combining mark from its letter.
@@ -722,7 +722,7 @@
         if (split) return null;
         split = [left + a, b + right];
       }
-      if (letters.length < 5 && !(letters.length === 4 && colours?.has(left + b + a + right))) continue;
+      if (letters.length < 5 && !(letters.length === 4 && descriptions?.has(left + b + a + right))) continue;
       if (a === b) {
         const to = left + a + right;
         if (!left || !right || a === letters[i - 2] || known(to)) candidates.add(to);
@@ -1186,6 +1186,8 @@
     if (reply) return reply;
     const opening = equivalentGreeting(prompt, text, labels, source, target, settings);
     if (opening) return opening;
+    const alternative = descriptionMatch(prompt, text, labels, source, target, false);
+    if (alternative) return alternative;
     if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it')) return null;
     const garment = garmentMatch(prompt, draft, labels);
     if (garment) return garment;
@@ -1285,30 +1287,35 @@
     });
   }
 
-  // Reuse the same colour column in either direction. Build a lookup only
-  // when needed, with the longest expression first (e.g. merah muda).
-  const colourForms = globalThis.RecallColours;
-  const palettes = new Map();
-  function palette(code) {
-    if (!Object.hasOwn(colourForms, code)) return null;
-    if (palettes.has(code)) return palettes.get(code);
+  // Index each meaning once. Direction determines how we read the cue
+  // and which forms can express it in the answer. A new family needs
+  // vocabulary and inherits the comparisons for each language pair.
+  const meaningGroups = globalThis.RecallMeanings;
+  const descriptionLanguages = Object.keys(meaningGroups.colour);
+  const concepts = Object.entries(meaningGroups).flatMap(([family, languages]) =>
+    languages.en.map((_, column) => ({ family, variants: code => languages[code][column].split('|').filter(Boolean) })));
+  const descriptors = new Map();
+  function descriptorTable(code) {
+    if (!descriptionLanguages.includes(code)) return null;
+    if (descriptors.has(code)) return descriptors.get(code);
     const forms = new Map();
     let longest = 1;
-    for (const [index, list] of colourForms[code].entries()) {
-      for (const form of list.split('|').filter(Boolean)) {
+    for (const concept of concepts) {
+      for (const form of concept.variants(code)) {
         const parts = tokens(normalise(form), true);
         longest = Math.max(longest, parts.length);
-        forms.set(parts.join(' '), index + 1);
+        const key = parts.join(' ');
+        // Never guess a sense when a spelling occurs in two families.
+        forms.set(key, forms.has(key) ? null : concept);
       }
     }
     const result = { code, forms, longest, articles: new Set() };
-    palettes.set(code, result);
+    descriptors.set(code, result);
     return result;
   }
 
-  // A single, affirmative colour description is sufficient. Questions,
-  // contrasts, quantities, and multiple colours need more context.
-  const colourModifiers = {
+  // Negation, quantities, and alternatives need more context.
+  const descriptionModifiers = {
     en: 'nor or neither', it: 'o oppure né', es: 'o ni', ca: 'o ni no', fr: 'ne ou plus', pt: 'ou nem',
     nl: 'of noch', de: 'oder weder keine keinen', da: 'ikke eller', no: 'ikke eller', nb: 'ikke eller',
     nn: 'ikkje eller', sv: 'ej inte eller', fi: 'ei eikä tai', is: 'ekki eða', ru: 'не нет или',
@@ -1319,8 +1326,7 @@
     mi: 'kāore rānei', haw: 'ʻaʻole aʻole', eo: 'ne aŭ', et: 'ei ega või', lt: 'ne nėra arba', lv: 'ne nav vai'
   };
   // Colour words inside compounds can be figurative (红茶 is black tea).
-  // Require a predicate in languages with an overt linking verb. Other
-  // constructions must still have a colour at the edge of the clause.
+  // Look for a predicate, or a short phrase with a recognised head noun.
   const linkingVerbs = {
     en: 'is are', it: 'è sono', fr: 'est sont', es: 'es son está están', ca: 'és són', pt: 'é são',
     de: 'ist sind', nl: 'is zijn', da: 'er', no: 'er', nn: 'er', nb: 'er', sv: 'är', fi: 'on ovat',
@@ -1328,7 +1334,7 @@
     cs: 'je jsou', et: 'on', lt: 'yra', lv: 'ir', ro: 'este e sunt', hi: 'है हैं', cy: 'mae ydy',
     gd: 'tha', ga: 'tá'
   };
-  function colourPredicate(parts, hit, code) {
+  function hasPredicate(parts, hit, code) {
     const end = hit.index + hit.length;
     const verbs = linkingVerbs[code]?.split(' ');
     if (verbs) return parts.some(part => verbs.includes(part));
@@ -1337,26 +1343,40 @@
     return hit.index === 0 || end === parts.length;
   }
 
-  function readColour(text, code) {
-    const table = palette(code);
+  function readDescription(text, code) {
+    const table = descriptorTable(code);
     if (!table) return null;
     const parts = tokens(lower(normalise(text), code), true);
     if (!parts.length || parts.length > 32) return null;
     const reading = analyse(text, table, parts);
-    if (reading.found.length !== 1) return null;
-    const [hit] = reading.found;
-    const alone = hit.length === parts.length;
+    const entries = new Map();
+    let head;
+    if (!reading.found.length) return null;
+    const alone = reading.found[0].length === parts.length;
     if (!alone) {
-      const blocked = colourModifiers[code]?.split(' ') || [];
-      if (!colourPredicate(parts, hit, code) ||
-          parts.some(w => modifiers.get(code)?.has(w) || blocked.includes(w)) ||
+      const blocked = descriptionModifiers[code]?.split(' ') || [];
+      if (parts.some(w => modifiers.get(code)?.has(w) || blocked.includes(w)) ||
           /n't|(?:^|[^\p{L}])n'|[没沒无無不非]|ない|ません|않|아니|ไม่|หรือ/iu.test(normalise(text))) return null;
     }
-    // Some colour names also designate a fruit or vegetable. Only use
-    // those with an explicit descriptive cue.
-    if (lexicon(code)?.forms.has(hit.form) && !['is', 'are', 'est', 'sont', 'es', 'son', 'ist', 'sind',
-      'é', 'são'].includes(parts[hit.index - 1])) return null;
-    return { ...hit, parts, alone };
+    for (const hit of reading.found) {
+      if (entries.has(hit.sense.family)) return null;
+      if (!alone && !hasPredicate(parts, hit, code)) {
+        const nouns = lexicon(code);
+        if (!nouns || reading.found.length !== 1) return null;
+        const remainder = parts.slice();
+        remainder.splice(hit.index, hit.length);
+        const phrase = analyse('', nouns, remainder);
+        if (!phrase.short) return null;
+        head = phrase.found[0].sense;
+      }
+      // Words such as “orange” may also name a fruit. “A little” can
+      // express quantity rather than size.
+      if (lexicon(code)?.forms.has(hit.form) && !['is', 'are', 'est', 'sont', 'es', 'son', 'ist', 'sind',
+        'é', 'são'].includes(parts[hit.index - 1])) return null;
+      if (code === 'en' && hit.form === 'little' && parts[hit.index - 1] === 'a') return null;
+      entries.set(hit.sense.family, hit);
+    }
+    return { entries, parts, alone, head };
   }
 
   // Protect near spellings independently of the auto-correction setting.
@@ -1368,53 +1388,101 @@
     if (x.length < y.length) [x, y] = [y, x];
     if (x.length < 4 || x.length - y.length > 1) return false;
     let i = 0;
-    while (x[i] === y[i]) i++;
+    while (i < y.length && x[i] === y[i]) i++;
     if (x.length !== y.length) return x.slice(i + 1).join('') === y.slice(i).join('');
     if (x.slice(i + 1).join('') === y.slice(i + 1).join('')) return true;
     return x[i] === y[i + 1] && x[i + 1] === y[i] && x.slice(i + 2).join('') === y.slice(i + 2).join('');
   }
 
-  function colourContrast(prompt, draft, labels, source, lang) {
+  const wording = {
+    en: ['grey gray', 'big large', 'small little', 'fast quick', 'closed shut'],
+    it: ['grande grosso grossa', 'grandi grossi grosse', 'veloce rapido rapida', 'veloci rapidi rapide'],
+    de: ['weiß weiss', 'groß gross', 'heiß heiss', 'offen geöffnet'],
+    nl: ['langzaam traag', 'open geopend', 'gesloten dicht'],
+    fr: ['grand gros', 'grande grosse', 'grands gros', 'grandes grosses'],
+    vi: ['lớn to', 'nhỏ bé']
+  };
+  function interchangeable(code, from, to) {
+    return wording[code]?.some(group => {
+      const forms = group.split(' ');
+      return forms.includes(from) && forms.includes(to);
+    });
+  }
+
+  function descriptionMatch(prompt, draft, labels, source, lang, strict) {
     const code = replyProfile(lang);
+    if (!strict && !wording[code]) return null;
     if (/[?？؟\p{N}]/u.test(prompt + draft)) return null;
-    const answer = readColour(draft, code);
-    if (!answer) return null;
+    const description = readDescription(draft, code);
+    if (!description) return null;
     let origin = replyProfile(source);
+    let question;
     if (!source) {
-      const readings = Object.keys(colourForms).filter(key => readColour(prompt, key));
-      if (readings.length !== 1) return null;
-      [origin] = readings;
+      // Several languages share standalone terms such as “grande”.
+      // Accept a shared reading only if every interpretation agrees.
+      for (const key of descriptionLanguages) {
+        const candidate = readDescription(prompt, key);
+        if (!candidate) continue;
+        if (key === code || (question && (!question.alone || !candidate.alone ||
+            question.entries.values().next().value.sense !== candidate.entries.values().next().value.sense))) return null;
+        origin = key;
+        question = candidate;
+      }
+    } else if (origin && origin !== code) {
+      question = readDescription(prompt, origin);
     }
-    if (!origin || origin === code) return null;
-    const cue = readColour(prompt, origin);
-    if (!cue || cue.alone !== answer.alone || cue.sense === answer.sense) return null;
+    if (!question || question.alone !== description.alone || question.head !== description.head ||
+        question.entries.size !== description.entries.size) return null;
+    // Align concepts, not word positions. A description can change order
+    // between languages. Multiple discrepancies do not justify a penalty.
+    const differences = [];
+    for (const [family, term] of description.entries) {
+      const cue = question.entries.get(family);
+      if (!cue) return null;
+      if (cue.sense !== term.sense) differences.push([cue, term]);
+    }
+    if (differences.length !== (strict ? 1 : 0) || (!strict && description.entries.size !== 1)) return null;
+    const [cue, answer] = strict ? differences[0] : [question.entries.values().next().value,
+      description.entries.values().next().value];
 
     // Reject conflicting nouns. A sentence with two possible mistakes
     // does not identify which word the learner meant to practise.
-    if (!cue.alone && lexicon(origin) && lexicon(code)) {
+    if (!question.alone && lexicon(origin) && lexicon(code)) {
       const nouns = (text, key) => analyse(text, lexicon(key)).found
-        .filter(item => !palette(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
+        .filter(item => !descriptorTable(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
       if (nouns(prompt, origin) !== nouns(draft, code)) return null;
     }
 
-    // Verify one replacement would account for the *entire* draft. This
-    // trial is never submitted. If the learner's colour is available,
-    // leave grading to the normal tile path.
     const bank = labels.map(label => tokens(lower(normalise(label), code), true));
-    const table = palette(code);
-    if (bank.some(parts => analyse('', table, parts).found.some(hit => hit.sense === answer.sense)) ||
-        colourForms[code][answer.sense - 1].split('|').some(form => form && assemble(tokens(form, true), bank))) return null;
-    const alternatives = colourForms[code][cue.sense - 1].split('|');
-    if (alternatives.some(form => possibleSlip(answer.form, form))) return null;
-    const fitsSentence = alternatives.some(form => {
-      if (!form) return false;
-      const trial = answer.parts.slice();
+    const table = descriptorTable(code);
+    const variants = cue.sense.variants(code);
+    if (strict) {
+      // Never penalise a possible slip or substitute an available choice.
+      if (variants.some(form => possibleSlip(answer.form, form)) ||
+          bank.some(parts => analyse('', table, parts).found.some(hit => hit.sense === answer.sense)) ||
+          answer.sense.variants(code).some(form => assemble(tokens(form, true), bank))) return null;
+    } else {
+      // Inflected forms can share a meaning without being interchangeable.
+      // Only use an explicitly supported alternative in the answer language.
+      if (assemble(tokens(answer.form, true), bank)) return null;
+    }
+    let result = null;
+    for (const form of variants) {
+      if (!strict && !interchangeable(code, answer.form, form)) continue;
+      const trial = description.parts.slice();
       trial.splice(answer.index, answer.length, ...tokens(form, true));
-      return assemble(trial, bank);
-    });
-    if (!fitsSentence) return null;
+      const indices = assemble(trial, bank);
+      if (!indices) continue;
+      if (result && !strict) return null;
+      result = { indices, from: answer.form, to: form };
+      if (strict) break;
+    }
+    if (!result || !strict) return result;
+
+    // In strict practice the completed trial is evidence only. Never
+    // submit the opposite of what the learner wrote as a correct answer.
     const choices = bank.map(parts => table.forms.get(parts.join(' ')));
-    const other = choices.findIndex(sense => sense && sense !== cue.sense && sense !== answer.sense);
+    const other = choices.findIndex(sense => sense?.family === cue.sense.family && sense !== cue.sense && sense !== answer.sense);
     const article = bank.findIndex(parts => parts.length === 1 && articles[code]?.split(' ').includes(parts[0]));
     return { index: other >= 0 ? other : article >= 0 ? article : null };
   }
@@ -1425,8 +1493,8 @@
         prompt.length > 300 || draft.length > 300 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 || labels.some(s => typeof s !== 'string' || !s.trim()) ||
         labels.join(' ').length > 2500) return null;
-    const colour = colourContrast(prompt, draft, labels, source, lang);
-    if (colour || !target) return colour;
+    const mismatch = descriptionMatch(prompt, draft, labels, source, lang, true);
+    if (mismatch || !target) return mismatch;
     draft = joinCompound(draft, target);
     if (source) prompt = joinCompound(prompt, lexicon(languageKey(source)));
     if (![prompt, draft].every(s => /^[\p{L}\p{M} ’',.!?。！？、¿¡،؟।]+$/u.test(s))) return null;
@@ -1502,7 +1570,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, colourForms, draftTiles,
+    languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, meaningGroups, draftTiles,
     literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;
