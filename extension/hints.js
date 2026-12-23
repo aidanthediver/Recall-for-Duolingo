@@ -101,9 +101,12 @@
   function table(model) {
     const counts = new Map();
     if (!Array.isArray(model) || model.length > limit) return counts;
-    for (const row of model) {
+    const invalid = /[^a-f0-9]/;
+    for (let i = 0; i < model.length; i++) {
+      const row = model[i];
       if (Array.isArray(row) && row.length === 2 && typeof row[0] === 'string' &&
-          /^[a-f0-9]{16}$/.test(row[0]) && Number.isInteger(row[1]) && row[1] > 0 && row[1] <= 65535) {
+          row[0].length === 16 && !invalid.test(row[0]) &&
+          Number.isInteger(row[1]) && row[1] > 0 && row[1] <= 65535) {
         counts.set(row[0], row[1]);
       }
     }
@@ -134,11 +137,12 @@
     // to whom. Include both edges and adjacent phrases, even when source
     // and target have the same dominant order.
     const features = new Set(cues);
+    const terms = [...features];
     features.add('^ ' + cues[0]);
     features.add(cues.at(-1) + ' $');
     for (let i = 1; i < cues.length; i++) features.add(cues[i - 1] + ' ' + cues[i]);
     if (/[?？؟]/u.test(prompt)) features.add('?');
-    return { read, cues: [...features], words, id, pair };
+    return { read, cues: [...features], terms, words, id, pair };
   }
 
   // Compare recurring word edges without assuming that each edge is
@@ -169,23 +173,44 @@
     return learnt || observation ? [...counts].slice(-limit) : model;
   }
 
+  // A link seen as often as its target occurred in every example.
+  // Keep only the size of that intersection. At prediction time the
+  // existing links tell us whether the new prompt contains all of it.
+  function overlap(terms, total, joint) {
+    let shared = 0;
+    for (const term of terms) if (joint(term) === total) shared++;
+    return shared;
+  }
+
   function record(counts, data) {
-    const { cues, words, id } = data;
+    const { cues, terms, words, id } = data;
     const example = id('example', ...cues, '/', ...words.map(w => w.key));
     if (counts.has(example)) return false;
     // Each pair contributes at most once per example. Shuffled tiles and
     // distractors never contribute to word order or source associations.
+    // Full words retain phrase evidence. For affixes use single source
+    // words only, spread over long prompts to include both ends.
+    const edgeCues = terms.length <= 8 ? terms :
+      Array.from({ length: 8 }, (_, i) => terms[Math.round(i * (terms.length - 1) / 7)]);
     const features = new Set([example, id('total')]);
     for (const cue of cues) features.add(id('source', cue));
     words.forEach(({ key }, i) => {
-      features.add(id('target', key));
+      const target = id('target', key);
+      const hits = counts.get(target);
+      if (hits && !features.has(target)) {
+        const anchor = id('shared', key);
+        const size = overlap(terms, hits, cue => counts.get(id('link', cue, key)));
+        counts.delete(anchor);
+        counts.set(anchor, size + 1);
+      }
+      features.add(target);
       features.add(id('pair', words[i - 1]?.key || '^', key));
       features.add(id('pair', key, words[i + 1]?.key || '$'));
       for (const cue of cues) features.add(id('link', cue, key));
       for (const [edge, stem] of edges(key)) {
         features.add(edgeKey(id, edge) + stemKey(id, stem));
         features.add(id('target', edge));
-        for (const cue of cues.slice(0, 16)) features.add(id('link', cue, edge));
+        for (const cue of edgeCues) features.add(id('link', cue, edge));
       }
     });
     for (const key of features) {
@@ -205,7 +230,7 @@
         labels.some(v => typeof v !== 'string' || !v.trim()) || labels.join(' ').length > 2500) return null;
     const data = sample(context, draft);
     if (!data) return null;
-    const { read, cues, words, id, pair } = data;
+    const { read, cues, terms, words, id, pair } = data;
     if (expired()) return null;
     const counts = index(model);
     const count = (...parts) => counts.get(id(...parts)) || 0;
@@ -319,7 +344,12 @@
           const original = (before(key) + 1) * (after(key) + 1) * (prior + 1);
           if (score < 12 * original) continue;
         }
-        if (review) return null;
+        // Shared articles and verbs can correlate with several nouns.
+        // Missing a recurring source term is a reason to abstain, never
+        // a reason to promote another candidate or change the answer.
+        const required = count('shared', candidate.key) - 1;
+        if (review || (required > 0 && overlap(terms, count('target', candidate.key),
+          cue => count('link', cue, candidate.key)) < required)) return null;
         review = { word: typed };
       }
     }
@@ -352,7 +382,7 @@
     }
   }
 
-  const api = Object.freeze({ languages, direction, locale, feature, table, index, limit, train, predict, reviewDraft, active, save });
+  const api = Object.freeze({ languages, direction, locale, feature, table, index, overlap, limit, train, predict, reviewDraft, active, save });
   globalThis.RecallHints = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

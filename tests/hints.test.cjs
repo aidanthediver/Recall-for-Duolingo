@@ -233,3 +233,12 @@ test('an accepted translation takes precedence over a strong prediction', () => 
   const model = train(counts, market, draft);
   assert.equal(predict(model, market, draft, labels), null);
 });
+
+test('a shared history index validates every key and count and rejects oversized histories', () => {
+  const { index, limit } = require('../extension/hints.js');
+  const valid = ['0123456789abcdef', 65535];
+  const rows = [valid, null, ['a'.repeat(15), 1], ['a'.repeat(17), 1], ['b'.repeat(15) + 'g', 1],
+    ['A'.repeat(16), 1], ['c'.repeat(16), 0], ['d'.repeat(16), 65536], ['e'.repeat(16), 1.1]];
+  assert.deepEqual([...index(rows)], [valid]);
+  assert.equal(index(Array(limit + 1).fill(valid)).size, 0);
+});
