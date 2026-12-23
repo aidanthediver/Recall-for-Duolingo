@@ -73,8 +73,73 @@ def lessons(request):
                 raise SystemExit(1)
             if summary != f'{count} of {count} offline checks passed':
                 raise SystemExit(1)
+            compare_switches(request, session)
             return
         time.sleep(0.25)
+
+
+def compare_switches(request, session):
+    # Compare the rendered controls on the same blank strip of the offline
+    # page. Move only the outer boxes, leaving the icons and text untouched.
+    def snapshot(setup):
+        script = """(async () => {
+            const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const native = () => document.querySelector('[data-test="player-toggle-keyboard"]');
+            const reveal = () => document.querySelector('[data-recall="bank"]').shadowRoot.querySelector('#reveal');
+            """ + setup + """
+            await settle();
+            const button = target();
+            Object.assign(button.style, {position: 'fixed', top: '0', left: '0', height: '50px', margin: '0'});
+            window.scrollTo(0, 0);
+            const box = button.getBoundingClientRect();
+            button.style.left = 24 - box.left + 'px';
+            button.style.top = 24 - box.top + 'px';
+            await settle();
+            const {left, top, width} = button.getBoundingClientRect();
+            if (!button.checkVisibility({opacityProperty: true, visibilityProperty: true}) ||
+                left !== 24 || top !== 24 || width < 80 || width > 300) throw Error('Switch outside crop');
+        })()"""
+        response = request('Runtime.evaluate', session, expression=script, awaitPromise=True)
+        if 'exceptionDetails' in response:
+            raise SystemExit(response['result'].get('description', 'Switch snapshot failed'))
+        return request('Page.captureScreenshot', session, format='png',
+                       clip=dict(x=20, y=20, width=308, height=58, scale=1))['data']
+
+    # Give the fictional lesson distinct colours, typography and icons so a
+    # fallback derived from Skip and Check cannot accidentally pass.
+    bank = snapshot("""
+        document.querySelector('main').style.marginTop = '120px';
+        document.querySelector('#keyboard').click();
+        const target = native;
+        const skip = document.createElement('button');
+        skip.dataset.test = 'player-skip';
+        skip.textContent = 'Skip';
+        native().before(skip);
+        native().style.cssText = 'display:flex;align-items:center;justify-content:center;gap:9px;' +
+            'font:700 17px/22px monospace;letter-spacing:1px;text-transform:uppercase;color:#653692;' +
+            'background:transparent;border:0;box-shadow:none;padding:4px 0 8px;margin:0;width:max-content;height:50px';
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        svg.setAttribute('viewBox', '0 0 22 16');
+        svg.setAttribute('width', '22');
+        svg.setAttribute('height', '16');
+        path.setAttribute('fill', 'currentColor');
+        path.setAttribute('d', 'M0 0h8v6H0zM12 0h10v6H12zM0 10h22v6H0z');
+        svg.append(path);
+        native().prepend(svg);
+    """)
+    keyboard = snapshot("""
+        const target = native;
+        native().click();
+        native().querySelector('path').setAttribute('d', 'M0 0h22v9H0zM4 12h14v4H4z');
+    """)
+    if bank == keyboard:
+        raise SystemExit('The two reference switches produced identical screenshots')
+    if bank != snapshot("document.querySelector('#bank').click(); const target = reveal;"):
+        raise SystemExit('Use word bank pixels differ from the offline reference')
+    if keyboard != snapshot("reveal().click(); const target = () => document.querySelector('[data-recall-return]');"):
+        raise SystemExit('Use keyboard pixels differ from the offline reference')
+    print('Both mode switches match the offline reference pixel for pixel')
 
 
 def check_exercise_settings(request, session, evaluate, wait):

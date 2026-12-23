@@ -68,23 +68,6 @@ html:not([data-recall-off]) [data-test~="challenge"]
   box-shadow: none;
   padding: 4px 0 8px;
 }
-[data-recall-keyboard]::before {
-  content: "";
-  box-sizing: border-box;
-  width: 27px;
-  height: 19px;
-  translate: 0 2px;
-  flex: none;
-  border: 2px solid currentColor;
-  border-radius: 3px;
-  background:
-    linear-gradient(currentColor, currentColor) center 11px / 11px 3px no-repeat,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) 1px 11px / 3px 3px no-repeat,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) 19px 11px / 3px 3px no-repeat,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) center top / 5px 5px repeat-x,
-    radial-gradient(circle, currentColor 1px, transparent 1.5px) center 5px / 5px 5px repeat-x;
-}
-
 /* A zero-size origin leaves both native controls in the layout. */
 [data-recall-dock] {
   position: absolute;

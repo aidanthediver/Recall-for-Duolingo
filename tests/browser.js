@@ -1710,7 +1710,7 @@
     await submitted(state, library.correct);
     assert(!dock() && visible(next) && visible(field) && next.textContent === 'Continue', 'Continue was covered');
   });
-  await check('Both footer switches share the lesson font, colour, icon size and centre', async () => {
+  await check('Both fallback switches share the lesson font, colour and centre with distinct icons', async () => {
     const state = render(library);
     englishBank(state);
     const row = state.next.parentElement;
@@ -1724,7 +1724,8 @@
     const dock = () => row.querySelector('[data-recall-dock]');
     function compare(button) {
       const face = getComputedStyle(button);
-      const icon = getComputedStyle(button, '::before');
+      const svg = button.querySelector('svg[aria-hidden="true"]');
+      const icon = getComputedStyle(svg);
       const rect = button.getBoundingClientRect();
       const left = skip.getBoundingClientRect();
       const right = state.next.getBoundingClientRect();
@@ -1734,8 +1735,9 @@
       for (const prop of ['fontFamily', 'fontWeight', 'fontSize', 'letterSpacing', 'lineHeight']) {
         assert(face[prop] === getComputedStyle(state.next)[prop], 'Mode switch changed ' + prop);
       }
-      assert(icon.width === '27px' && icon.height === '19px' && face.columnGap === '10px',
-        'Mode switch changed icon size or spacing');
+      const bank = button.id === 'reveal';
+      assert(icon.width === (bank ? '24px' : '26px') && icon.height === (bank ? '16px' : '18px') &&
+        face.columnGap === '10px', 'Fallback icon differs from its mode');
     }
     await frame();
     const show = dock().shadowRoot.querySelector('#reveal');
@@ -1747,6 +1749,82 @@
     back.click();
     await frame();
     compare(dock().shadowRoot.querySelector('#reveal'));
+  });
+  await check('Both switches and the field use native samples until the lesson theme changes', async () => {
+    const { toggle, input, next } = render(keyboard);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS(icon.namespaceURI, 'path');
+    icon.setAttribute('viewBox', '0 0 21 14');
+    icon.style.cssText = 'width:21px;height:14px;color:rgb(55, 85, 150)';
+    path.id = 'lesson-only';
+    path.setAttribute('data-test', 'lesson-icon');
+    path.setAttribute('d', 'M0 0h14v7H0z');
+    path.setAttribute('fill', 'currentColor');
+    icon.append(path);
+    const wrapper = make('span');
+    wrapper.setAttribute('aria-hidden', 'true');
+    wrapper.style.display = 'flex';
+    wrapper.append(icon);
+    toggle.prepend(wrapper);
+    toggle.style.cssText = 'display:flex;gap:8px;align-items:center;padding:2px 6px;text-transform:uppercase';
+    const label = toggle.querySelector('span:not([aria-hidden])');
+    label.style.cssText = 'font:700 16px/21px serif;letter-spacing:1.25px;color:#134764';
+    input.style.cssText = 'height:109px;padding:7px 13px;border:3px solid #777;border-radius:7px;' +
+      'background:#eef5fc;color:#384356;font:500 18px/24px serif;letter-spacing:.25px';
+    const values = (el, props) => props.map(prop => getComputedStyle(el)[prop]).join('|');
+    const font = ['fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'color'];
+    const fieldProps = [...font, 'backgroundColor', 'padding', 'borderWidth', 'borderRadius', 'height'];
+    const bankText = values(label, font);
+    const expectedField = values(input, fieldProps);
+    await frame();
+    input.focus();
+    input.style.borderColor = '#149ed0';
+    toggle.disabled = true;
+    next.disabled = false;
+    next.style.cssText = 'color:white;background:#231657;border-bottom:3px solid #120237';
+    await frame();
+    assert(!ui() && visible(input), 'The native editor was replaced');
+    toggle.disabled = false;
+    toggle.click();
+    label.style.color = '#4f2718';
+    path.setAttribute('d', 'M1 1h9v5H1z');
+    const keyText = values(label, font);
+    await frame();
+    const state = render(library);
+    englishBank(state);
+    const skip = make('button', 'player-skip', 'Skip');
+    state.next.before(skip);
+    Object.assign(state.next.parentElement.style, { position: 'relative', justifyContent: 'space-between' });
+    for (const el of [skip, state.next]) Object.assign(el.style, { width: '125px', height: '50px' });
+    state.next.style.cssText += 'color:#324050;background:#c4cbd2';
+    await frame();
+    const dock = () => stage.querySelector('[data-recall-dock]');
+    const button = dock().shadowRoot.querySelector('#reveal');
+    const check = dock().shadowRoot.querySelector('#check');
+    const field = ui().querySelector('textarea');
+    assert(values(field, fieldProps) === expectedField && getComputedStyle(field).borderTopColor === 'rgb(20, 158, 208)',
+      'Native field metrics or focus colour changed');
+    field.blur();
+    assert(getComputedStyle(field).borderTopColor === 'rgb(119, 119, 119)', 'Focus colour leaked into the resting field');
+    assert(getComputedStyle(check).backgroundColor === getComputedStyle(state.next).backgroundColor,
+      'Disabled Check used an estimated colour');
+    edit('in a');
+    assert(getComputedStyle(check).backgroundColor === 'rgb(35, 22, 87)', 'Enabled Check lost its colour');
+    function compare(control, text, d) {
+      const shape = control.querySelector('svg[aria-hidden="true"] path');
+      assert(values(control, font) === text && getComputedStyle(control).columnGap === '8px', 'Switch label differs');
+      assert(shape?.getAttribute('d') === d && !shape.id && !shape.hasAttribute('data-test') &&
+        getComputedStyle(shape).fill === 'rgb(55, 85, 150)', 'Icon differs or carries lesson attributes');
+    }
+    compare(button, bankText, 'M0 0h14v7H0z');
+    button.click();
+    await frame();
+    compare(dock().querySelector('[data-recall-return]'), keyText, 'M1 1h9v5H1z');
+    const changed = render(bank);
+    changed.root.style.color = '#111';
+    await frame();
+    assert(values(ui().querySelector('textarea'), fieldProps) !== expectedField &&
+      values(ui().querySelector('#reveal'), font) !== bankText, 'A stale sample survived a theme change');
   });
   for (const withSkip of [true, false]) {
     await check('Guided Check stays in the native footer ' + (withSkip ? 'with' : 'without') + ' Skip', async () => {
@@ -1817,8 +1895,10 @@
       await start(sample);
       const label = ui().querySelector('#kind');
       const field = ui().querySelector('textarea');
-      assert(label?.textContent === kind && visible(label) &&
-        field.getAttribute('aria-describedby').split(' ').includes(label.id), 'Missing answer format');
+      assert(label?.textContent === kind && field.getAttribute('aria-describedby').split(' ').includes(label.id),
+        'Missing accessible answer format');
+      assert(sample === library ? getComputedStyle(label).clipPath === 'inset(50%)' : visible(label),
+        'Unexpected answer badge');
       assert(getComputedStyle(label).position === 'absolute' &&
         Math.abs(field.getBoundingClientRect().top - ui().querySelector('section').getBoundingClientRect().top) < 1,
         'The label pushed the field down');

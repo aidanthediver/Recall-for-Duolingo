@@ -673,6 +673,153 @@
     return result;
   }
 
+  // Keep only the current tab's appearance. A different theme, language
+  // or viewport needs a fresh sample, even within the same lesson.
+  let reference = {};
+  function appearance(root) {
+    const css = getComputedStyle(root);
+    const key = [innerWidth, innerHeight, devicePixelRatio, document.documentElement.lang,
+      css.color, css.fontFamily, getComputedStyle(document.body).backgroundColor].join('|');
+    if (reference.key !== key) reference = { key };
+    return reference;
+  }
+
+  const vector = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
+
+  // Rebuild simple vector geometry only. Never import page nodes, event
+  // handlers, references, images, stylesheets or external paint servers.
+  function iconGeometry(source) {
+    if (source.localName !== 'svg' || source.querySelectorAll('*').length > 48) return;
+    const svg = vector('svg');
+    const box = source.viewBox?.baseVal;
+    if (!box?.width || !box.height) return;
+    svg.setAttribute('viewBox', [box.x, box.y, box.width, box.height].join(' '));
+    const layers = new Map([[source, svg]]);
+    for (const part of source.querySelectorAll('*')) {
+      if (part.localName === 'title') continue;
+      if (!layers.has(part.parentElement)) return;
+      if (!/^(g|path|rect|circle|ellipse|polygon|polyline|line)$/.test(part.localName)) return;
+      const shape = vector(part.localName);
+      for (const name of ['d', 'points', 'x', 'y', 'width', 'height', 'rx', 'ry', 'r',
+        'cx', 'cy', 'x1', 'y1', 'x2', 'y2', 'transform']) {
+        const value = part.getAttribute(name);
+        if (!value) continue;
+        if (value.length > 4096 || !/^[a-z0-9.,%+() \s-]+$/i.test(value)) return;
+        shape.setAttribute(name, value);
+      }
+      const style = getComputedStyle(part);
+      if (style.display === 'none' || style.visibility !== 'visible') return;
+      for (const paint of ['fill', 'stroke']) {
+        if (!/^(?:none|rgba?\([0-9.,% ]+\))$/.test(style[paint])) return;
+        shape.setAttribute(paint, style[paint]);
+      }
+      for (const property of ['fill-rule', 'opacity', 'fill-opacity', 'stroke-opacity',
+        'stroke-width', 'stroke-linecap', 'stroke-linejoin']) {
+        shape.setAttribute(property, style.getPropertyValue(property));
+      }
+      layers.get(part.parentElement).append(shape);
+      layers.set(part, shape);
+    }
+    if (svg.childElementCount) return svg;
+  }
+
+  // Fixed-size fallbacks for the first exercise, bitmap icons and layouts
+  // where the site never supplies its own mode switch.
+  function modeIcon(bank) {
+    const svg = vector('svg');
+    const path = vector('path');
+    svg.setAttribute('viewBox', bank ? '0 0 24 16' : '0 0 26 18');
+    path.setAttribute('fill', 'currentColor');
+    if (bank) {
+      path.setAttribute('d', [0, 6, 12].map(y =>
+        'M0 ' + y + 'h6v4H0zM8 ' + y + 'h7v4H8zM17 ' + y + 'h7v4H17z').join(''));
+    } else {
+      const frame = vector('rect');
+      for (const [name, value] of Object.entries({ x: 1, y: 1, width: 24, height: 16, rx: 2,
+        fill: 'none', stroke: 'currentColor', 'stroke-width': 2 })) frame.setAttribute(name, value);
+      svg.append(frame);
+      path.setAttribute('d', [4, 8].map(y => [4, 8, 12, 16, 20].map(x =>
+        'M' + x + ' ' + y + 'h2v2h-2z').join('')).join('') + 'M7 12h12v2H7z');
+    }
+    svg.append(path);
+    return svg;
+  }
+
+  function checkColours(next) {
+    const face = getComputedStyle(next);
+    const label = next.querySelector('span:not([aria-hidden="true"])') || next;
+    const fill = [face, getComputedStyle(next, '::before'), getComputedStyle(next, '::after')]
+      .find(css => css.backgroundColor !== 'rgba(0, 0, 0, 0)');
+    if (!fill) return {};
+    const name = disabled(next) ? '--disabled-' : '--enabled-';
+    return {
+      [name + 'fill']: fill.backgroundColor, [name + 'text']: getComputedStyle(label).color,
+      [name + 'opacity']: face.opacity, [name + 'shadow']: fill.boxShadow,
+      [name + 'edge']: parseFloat(fill.borderBottomWidth) ? fill.borderBottom : 'none'
+    };
+  }
+
+  function sampleControls(root) {
+    const toggle = document.querySelector(MODE_BUTTON);
+    const field = root.querySelector('textarea');
+    const typing = !!visible(field);
+    if (typing === !!visible(root.querySelector(BANK))) return;
+    if (!visible(toggle) && !(typing && field.matches('[data-test="challenge-translate-input"]'))) return;
+    const native = appearance(root);
+    const next = document.querySelector(NEXT);
+    if (visible(next) && !next.matches(':active,:hover')) {
+      Object.assign(native.check ||= {}, checkColours(next));
+    }
+    // An answer can enable Check and disable the switch at the same time.
+    if (typing && !disabled(field) && !field.readOnly &&
+        (toggle?.querySelector('svg,img') || getComputedStyle(field).resize === 'none')) sampleField(native, field);
+    if (!visible(toggle) || disabled(toggle) || toggle.matches(':active,:hover')) return;
+    const icon = toggle.querySelector('svg,img') || toggle.querySelector('[aria-hidden="true"]');
+    const face = getComputedStyle(toggle);
+    const graphic = visible(icon) ? getComputedStyle(icon) : getComputedStyle(toggle, '::before');
+    const width = parseFloat(graphic.width), height = parseFloat(graphic.height);
+    const sized = width >= 10 && width <= 48 && height >= 8 && height <= 40;
+    if ((!sized && face.textTransform !== 'uppercase') || +face.opacity < 1) return;
+    const label = all(toggle, 'span').reverse().find(el => !el.closest('svg,[aria-hidden="true"]') &&
+      clean(el.textContent) && visible(el)) || toggle;
+    const text = getComputedStyle(label);
+    const gap = label === toggle || !visible(icon) ?
+      parseFloat(face.columnGap) || parseFloat(graphic.marginInlineEnd) || 10 :
+      label.getBoundingClientRect().left - icon.getBoundingClientRect().right;
+    native[typing ? 'bank' : 'keyboard'] = {
+      action: { ...typography(text), color: text.color, textTransform: text.textTransform,
+        padding: face.padding, gap: gap >= 0 && gap <= 24 ? gap + 'px' : '10px' },
+      width: sized && width, height: sized && height, color: graphic.color, icon: icon && iconGeometry(icon)
+    };
+  }
+
+  function sampleField(native, field) {
+    const css = getComputedStyle(field);
+    const placeholder = getComputedStyle(field, '::placeholder');
+    const box = field.getBoundingClientRect();
+    if (box.height < 65 || box.height > 200 || css.backgroundColor === 'rgba(0, 0, 0, 0)') return;
+    native.field = {
+      ...typography(css), color: css.color, backgroundColor: css.backgroundColor,
+      borderRadius: css.borderRadius, borderWidth: css.borderWidth, padding: css.padding,
+      height: box.height + 'px', '--placeholder': placeholder.color, '--hint-opacity': placeholder.opacity
+    };
+    native[field.matches(':focus') ? 'focus' : 'edge'] = css.borderTopColor;
+  }
+
+  function styleMode(button, controls, bank) {
+    const sample = bank ? controls.bank : controls.keyboard;
+    const common = sample || controls.bank || controls.keyboard;
+    Object.assign(button.style, common?.action || controls.action);
+    const icon = sample?.icon?.cloneNode(true) || modeIcon(bank);
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('focusable', 'false');
+    Object.assign(icon.style, {
+      width: (sample?.width || (bank ? 24 : 26)) + 'px', height: (sample?.height || (bank ? 16 : 18)) + 'px',
+      flex: 'none', color: sample?.color || 'inherit', translate: sample ? 'none' : '0 2px'
+    });
+    button.prepend(icon);
+  }
+
   function controlStyle(d, next) {
     const tile = d.bank && d.items[0];
     const text = getComputedStyle(tile ? tile.querySelector(TILE_TEXT) || tile : d.root);
@@ -712,7 +859,14 @@
     const rect = next.getBoundingClientRect();
     if (rect.height >= 40 && rect.height <= 64) check.minHeight = rect.height + 'px';
     if (rect.width >= 110 && rect.width <= 200) check.width = rect.width + 'px';
-    return { style, dark, field, action, check };
+    const native = appearance(d.root);
+    if (d.bank && !d.guided && native.field) {
+      Object.assign(field, native.field);
+      if (native.edge) field['--edge'] = native.edge;
+      if (native.focus) field['--focus'] = native.focus;
+    }
+    return { style, dark, field, action, check, bank: native.bank, keyboard: native.keyboard,
+      colours: { ...native.check, ...checkColours(next) } };
   }
 
   const sameWords = (a = [], b = []) => a.length === b.length && a.every((word, i) => word === b[i]);
@@ -772,7 +926,7 @@
     back.setAttribute('data-recall-return', '');
     if (s.bank && !s.guided) {
       back.setAttribute('data-recall-keyboard', '');
-      Object.assign(back.style, s.controls.action);
+      styleMode(back, s.controls, false);
     } else Object.assign(back.style, s.controls.style);
     entry.back = back;
     entry.slot = back;
@@ -991,12 +1145,17 @@
     const heading = clean(d.root.querySelector(HEADER)?.textContent || '');
     const target = d.bank && instructions[0][1].exec(heading)?.[1];
     input.placeholder = d.guided ? 'Type or click a tile…' : target ? 'Type in ' + target : 'Type your answer…';
-    if (d.bank) Object.assign(input.style, controls.field);
+    if (d.bank) {
+      for (const [name, value] of Object.entries(controls.field)) {
+        if (name.startsWith('--')) input.style.setProperty(name, value);
+        else input.style[name] = value;
+      }
+    }
     input.setAttribute('aria-label', 'Your answer');
     input.setAttribute('aria-describedby', d.guided ? 'message' : 'kind message');
     if (!d.guided) {
-      // A short label on the border distinguishes converted exercises
-      // without disclosing any word or pushing the field down.
+      // The bank switch identifies the format visually. Keep the field
+      // description for screen readers without a second label on its border.
       const kind = node('span', d.bank ? 'Word bank' : 'Multiple choice');
       kind.id = 'kind';
       panel.append(kind);
@@ -1013,11 +1172,13 @@
     const show = node('button', d.guided ? 'Use tiles only' : d.bank ? 'Use word bank' : 'Show choices');
     show.type = 'button';
     show.id = 'reveal';
-    Object.assign(show.style, d.bank && !d.guided ? controls.action : controls.style);
+    if (d.bank && !d.guided) styleMode(show, controls, true);
+    else Object.assign(show.style, controls.style);
     const send = node('button', 'Check');
     send.type = 'button';
     send.id = 'check';
     Object.assign(send.style, controls.check);
+    for (const [name, value] of Object.entries(controls.colours)) send.style.setProperty(name, value);
     send.disabled = true;
     const message = node('div');
     message.id = 'message';
@@ -1603,6 +1764,7 @@
       for (const el of all(incoming, INCOMING)) el.setAttribute('data-recall-inspected', '');
     }
     const root = shown.length === 1 ? shown[0] : null;
+    if (root && settingsReady && settings.translations && !feedback()) sampleControls(root);
     reviewPattern(root);
     reviewAnswer(root);
     // Duolingo may animate both questions together. Keep the outgoing
@@ -1743,7 +1905,7 @@
         const canType = d || selectionDescriptor(skipped, next);
         if (back.disabled !== !canType) {
           back.disabled = !canType;
-          back.textContent = canType ? skipped.label : 'Clear your selection to type';
+          back.lastChild.textContent = canType ? skipped.label : 'Clear your selection to type';
         }
         return;
       }
@@ -1868,12 +2030,13 @@
     'textarea,button{font:inherit;color:inherit;-webkit-appearance:none;appearance:none}',
     'textarea{width:100%;min-height:86px;max-height:28vh;resize:none;overflow:auto;padding:14px 16px;background:transparent;border-radius:15px;border:2px solid var(--edge);font-size:20px;line-height:1.4;outline:none}',
     ':host([data-recall="bank"]) textarea{background:var(--surface);border-radius:10px;padding:10px 12px;height:clamp(86px,20vh,155px)}',
+    ':host([data-recall="bank"]) #kind{width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%)}',
     '#kind{position:absolute;top:0;right:14px;transform:translateY(-50%);pointer-events:none;user-select:none;white-space:nowrap;',
     'padding:0 7px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);color:var(--muted);',
     'font-size:11px;font-weight:700;line-height:16px;text-transform:uppercase;letter-spacing:.06em}',
-    'textarea:focus{border-color:#1cb0f6}',
+    'textarea:focus{border-color:var(--focus,#1cb0f6)}',
     'textarea[aria-invalid]{border-color:#d88622}',
-    'textarea::placeholder{color:inherit;opacity:.55}',
+    'textarea::placeholder{color:var(--placeholder,inherit);opacity:var(--hint-opacity,.55)}',
     'button{cursor:pointer;min-height:36px;padding:6px 10px;background:transparent;font-size:15px;line-height:1.2;font-weight:700;border-radius:10px;border:0}',
     'button:disabled{opacity:.55;cursor:default}',
     'button:focus-visible{outline:3px solid #168baa;outline-offset:3px}',
@@ -1882,25 +2045,23 @@
     '.actions{justify-content:space-between;gap:10px}',
     ':host([data-recall-graded]) :is(.actions,#accents){visibility:hidden}',
     '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:7px 0 3px}',
-    '#accents button{flex:none;width:32px;min-height:32px;padding:0;font-size:15px;color:var(--muted);border:2px solid var(--edge);border-bottom-width:4px}',
+    '#accents button{flex:none;width:32px;min-height:32px;padding:0;font-size:15px;text-transform:uppercase;color:var(--muted);border:2px solid var(--edge);border-bottom-width:4px}',
     '#accents button:focus-visible{outline-offset:-3px}',
     // Reserve the feedback line even when empty, so retrying never moves the tiles.
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
     '@container (max-width:270px){#message{height:40px}}',
     '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
     ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:4px 0 8px;text-transform:uppercase;translate:0 var(--mode-offset,0px)}',
-    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal::before{content:"";width:27px;height:19px;flex:none;translate:0 2px;',
-    '--tile:linear-gradient(currentColor,currentColor);background:',
-    'var(--tile) 0 0/6px 5px,var(--tile) 9px 0/7px 5px,var(--tile) 18px 0/9px 5px,',
-    'var(--tile) 3px 7px/8px 5px,var(--tile) 14px 7px/10px 5px,',
-    'var(--tile) 0 14px/9px 5px,var(--tile) 11px 14px/6px 5px,var(--tile) 20px 14px/7px 5px;background-repeat:no-repeat}',
     ':host([data-recall-dock]) #reveal{height:100%;min-height:0}',
     ':host([data-recall-dock]) .actions{position:absolute;justify-content:center;flex-wrap:nowrap;pointer-events:none}',
     ':host([data-recall-dock]) button{pointer-events:auto}',
     ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%;min-height:0!important}',
     '#remember{margin:8px 0}',
-    '#check{min-height:50px;padding:8px 20px;border-radius:12px;color:var(--ink);background:var(--action);border-bottom:4px solid var(--pressed);text-transform:uppercase;letter-spacing:.65px}',
-    '#check:disabled{opacity:1;background:var(--edge);color:var(--muted);border-color:transparent}',
+    '#check{min-height:50px;padding:8px 20px;border-radius:12px;text-transform:uppercase;letter-spacing:.65px;',
+    'color:var(--enabled-text,var(--ink));background:var(--enabled-fill,var(--action));opacity:var(--enabled-opacity,1);',
+    'border-bottom:var(--enabled-edge,4px solid var(--pressed));box-shadow:var(--enabled-shadow,none)}',
+    '#check:disabled{opacity:var(--disabled-opacity,1);background:var(--disabled-fill,var(--edge));color:var(--disabled-text,var(--muted));',
+    'border-bottom:var(--disabled-edge,4px solid transparent);box-shadow:var(--disabled-shadow,none)}',
     'button:enabled:active{transform:translateY(2px);box-shadow:none!important}',
     ':host([data-recall="bank"]) #check{width:150px;max-width:100%;margin-inline-start:auto}',
     '@container (max-width:360px){:host([data-recall="bank"]) #check{width:auto!important;padding-inline:12px}}',
@@ -1937,6 +2098,11 @@
     window.addEventListener('click', onModeClick, true);
     window.addEventListener('pointerover', onDefinition, true);
     window.addEventListener('focusin', onDefinition, true);
+    for (const type of ['focusin', 'focusout']) {
+      window.addEventListener(type, event => {
+        if (event.target instanceof HTMLTextAreaElement && event.target.closest(ROOT)) schedule();
+      }, true);
+    }
     window.addEventListener('click', onGuidedTile, true);
     window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
     window.addEventListener('popstate', () => { manualMode = null; schedule(); });
