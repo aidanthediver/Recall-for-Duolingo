@@ -12,7 +12,7 @@ EXTENSION = ROOT / 'extension'
 RUNTIME = (
     'manifest.json', 'content.css', 'content.js', 'popup.css', 'popup.html',
     'popup.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js',
-    'adaptive.js',
+    'adaptive.js', 'glossary.js', 'definitions.js',
     'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png',
 )
 SOURCE = (
@@ -21,7 +21,7 @@ SOURCE = (
     'icon.svg', 'build.py',
     'tests/extension.test.cjs', 'tests/popup.test.cjs', 'tests/browser_check.py',
     'tests/matcher.test.cjs', 'tests/learning.test.cjs', 'tests/hints.test.cjs',
-    'tests/adaptive.test.cjs', 'tests/test_build.py',
+    'tests/adaptive.test.cjs', 'tests/glossary.test.cjs', 'tests/test_build.py',
     'tests/browser.html', 'tests/browser.js',
 )
 
@@ -58,7 +58,7 @@ def demo():
     html = re.sub(r'(?s)<details>.*?</details>', intro, html)
     for src in ('../extension/vocabulary.js', '../extension/matcher.js',
                 '../extension/learning.js', '../extension/hints.js',
-                '../extension/adaptive.js',
+                '../extension/adaptive.js', '../extension/glossary.js', '../extension/definitions.js',
                 '../extension/content.js', 'browser.js'):
         source = read(Path('tests') / src)
         if src == 'browser.js':

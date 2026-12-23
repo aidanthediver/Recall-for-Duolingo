@@ -261,6 +261,68 @@
     }
   }
 
+  await check('Only visible definition rows linked to the active prompt token are read', () => {
+    const root = make('section', 'challenge challenge-translate');
+    const line = make('p', 'hint-sentence');
+    const token = make('span', 'hint-token', 'camerino');
+    token.tabIndex = 0;
+    line.append('il ', token);
+    root.append(line);
+    const tip = make('div');
+    tip.id = 'fixture-definition';
+    tip.setAttribute('role', 'tooltip');
+    const list = make('ul');
+    const hidden = make('li', '', 'unrelated');
+    hidden.hidden = true;
+    list.append(make('li', '', 'fitting room'), make('li', '', 'dressing room'), hidden);
+    tip.append(list);
+    stage.replaceChildren(root, tip);
+    token.focus({ preventScroll: true });
+    const read = () => RecallDefinitions.read(root, token);
+    assert(!read(), 'An unrelated tooltip was used');
+    token.setAttribute('aria-describedby', tip.id);
+    const entry = read();
+    assert(entry?.term === 'camerino' && entry.meanings.join('|') === 'fitting room|dressing room',
+      'The visible translations were lost or mixed with hidden rows');
+    tip.setAttribute('aria-hidden', 'true');
+    assert(!read(), 'A hidden tooltip was used');
+    tip.removeAttribute('aria-hidden');
+    list.lastElementChild.previousElementSibling.style.display = 'none';
+    assert(!read(), 'One visible meaning was treated as a pair');
+    list.lastElementChild.previousElementSibling.style.display = '';
+    tip.append(list.cloneNode(true));
+    assert(!read(), 'Two groups were combined');
+    tip.lastElementChild.remove();
+    tip.append(make('button', 'challenge-tap-token', 'room'));
+    assert(!read(), 'A challenge control was read as a definition');
+  });
+
+  await check('Nested hints preserve the prompt and the original source word', () => {
+    const root = make('section', 'challenge challenge-translate');
+    const line = make('p', 'hint-sentence');
+    const token = make('span', 'hint-token', 'café');
+    token.tabIndex = 0;
+    line.append('  le  ', token, ' ici');
+    root.append(line);
+    stage.replaceChildren(root);
+    const text = RecallDefinitions.promptText(line);
+    assert(text === 'le café ici' && !RecallDefinitions.hasPanel(line), 'Incorrect initial prompt');
+    const tip = make('span', 'hint-popup');
+    tip.append(make('span', 'hint-translation', '喫茶店'), make('span', 'hint-translation', 'カフェ'));
+    token.append(tip);
+    token.focus({ preventScroll: true });
+    const entry = RecallDefinitions.read(root, token);
+    assert(entry?.term === 'café' && entry.meanings.join('|') === '喫茶店|カフェ', 'A nested hint leaked into its source');
+    assert(RecallDefinitions.hasPanel(line) && RecallDefinitions.promptText(line) === text &&
+      tip.parentElement === token, 'The tooltip changed the prompt or was detached');
+    const hidden = make('span', '', ' autre');
+    hidden.hidden = true;
+    line.append(hidden);
+    assert(RecallDefinitions.inPanel(tip.firstElementChild) && !RecallDefinitions.inPanel(token) &&
+      RecallDefinitions.promptText(line, true) === text && RecallDefinitions.promptText(line) === text + ' autre',
+      'Hidden prompt text was treated as visible or the prompt was treated as a tooltip');
+  });
+
   await check('Word bank accepts a phrase tile and accented text in the typed order', async () => {
     const state = await start(bank);
     enter('Un caffè, per favore.');
