@@ -117,3 +117,17 @@ test('every supported ordered pair keeps its own revisions and approvals', () =>
     assert.equal(recall(model, reverse, 'bello', ['bela']), null);
   }
 });
+
+test('one grading pass preserves both kinds of evidence without mutating the reader', () => {
+  const start = Object.freeze(hints.train([], lesson, answer));
+  const prior = hints.index(start);
+  const next = hints.train(start, lesson, answer, attempt);
+  assert.deepEqual(next, train(start, attempt));
+  assert.equal(hints.index(start), prior);
+  assert.deepEqual(prior, hints.table(start));
+  assert.notEqual(hints.index(next), prior);
+  assert.equal(review(start, lesson, draft, labels), null);
+  const again = hints.train(next, lesson, answer, attempt);
+  assert.equal(review(again, lesson, draft, labels)?.kind, 'meaning');
+  assert.equal(review(next, lesson, draft, labels), null);
+});
