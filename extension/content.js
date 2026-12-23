@@ -804,7 +804,7 @@
   // Duolingo can put the ruled rows beside the selected tokens or around
   // them. Only collapse wrappers containing answer controls and decoration.
   // Never hide an ancestor shared with the prompt, audio, or footer.
-  const protectedControls = NATIVE + ',' + HEADER + ',' + SENTENCE + ',' + NEXT + ',' + MODE_BUTTON +
+  const protectedControls = FEEDBACK + ',' + NATIVE + ',' + HEADER + ',' + SENTENCE + ',' + NEXT + ',' + MODE_BUTTON +
     ',[data-recall],footer,[data-test="player-skip"],[data-test*="audio"],[data-test*="speaker"]';
   function answerOnly(el) {
     if (el.nodeType === Node.TEXT_NODE) return !el.textContent.trim();
@@ -826,7 +826,7 @@
     }
     let anchor;
     for (const control of controls) {
-      if (!answerOnly(control)) continue;
+      if (control.closest(FEEDBACK) || !answerOnly(control)) continue;
       let group = control;
       while (group.parentElement && group.parentElement !== s.root && answerOnly(group.parentElement)) {
         group = group.parentElement;
@@ -843,12 +843,18 @@
     return anchor;
   }
 
+  // A row with no initial height would duplicate the draft and move the
+  // editor when the lesson inserts the selected tiles. Keep corrections.
+  function keepGuidedRow(s) {
+    const row = s.root.querySelector(SELECTED);
+    if (!row || row.closest(FEEDBACK) || row.querySelector(BANK) || !answerOnly(row)) return;
+    if (s.busy && !row.getBoundingClientRect().height) s.collapsed = true;
+    if (s.collapsed) mask(s, row);
+  }
+
   function placeEditor(s) {
     if (s.guided) {
-      // A row that was empty and had no height before the switch would
-      // duplicate the draft and push the keyboard down on return.
-      const row = s.root.querySelector(SELECTED);
-      if (s.collapsed && row && !row.contains(s.bank) && answerOnly(row)) mask(s, row);
+      keepGuidedRow(s);
       s.root.append(s.host);
       return;
     }
@@ -1390,13 +1396,7 @@
     s.show.disabled = s.send.disabled = true;
     try {
       if (s.bank) {
-        // An empty selection can grow a new row on the first click. Keep
-        // the existing answer lines and visible tiles in their own slots.
-        if (s.guided) {
-          const selected = s.root.querySelector(SELECTED);
-          if (selected && !selected.getBoundingClientRect().height &&
-              !selected.contains(s.bank) && answerOnly(selected)) mask(s, selected);
-        }
+        if (s.guided) keepGuidedRow(s);
         if (!await selectBank(s, indices)) return;
       } else {
         const choice = fresh.items[indices[0]];
@@ -1483,7 +1483,7 @@
     // A lesson can reuse its answer wrapper for a keyboard or prompt.
     if (current?.bank) {
       for (const element of current.masked) {
-        if (element.isConnected && answerOnly(element)) continue;
+        if (element.isConnected && !element.closest(FEEDBACK) && answerOnly(element)) continue;
         element.removeAttribute('data-recall-hide');
         current.masked.delete(element);
       }
@@ -1517,24 +1517,26 @@
     if (current?.submitted && current.root === root && !current.host.isConnected &&
         current.prompt === promptKey(root) && root.querySelector(ANSWER + ',' + TILE) &&
         !all(root, NATIVE).some(visible)) placeEditor(current);
-    // Keep the typed answer in place during positive feedback. Duolingo
-    // owns Continue and all grading. Restore its correction UI on errors.
+    // Preserve the same read-only view for either verdict. A correction
+    // label or an empty feedback shell can arrive before the actual grade.
     if (current?.submitted) {
       const same = current.root === root && current.host.isConnected && current.prompt === promptKey(root);
-      const correct = all(document, '[data-test~="blame-correct"]').some(visible);
-      const incorrect = all(document, '[data-test~="blame-incorrect"]').some(visible);
-      if (same && !incorrect && (!current.graded || correct) && !all(root, NATIVE).some(visible)) {
-        if (feedback()) {
+      const showing = feedback();
+      if (same && (!current.graded || showing) && !all(root, NATIVE).some(visible)) {
+        if (showing) {
           current.next.removeAttribute('data-recall-footer');
+          document.querySelector(NEXT)?.removeAttribute('data-recall-footer');
+          current.sizes?.disconnect();
           current.dock?.remove();
         }
-        if (correct) {
+        if (!current.graded && all(document, '[data-test~="blame-correct"],[data-test~="blame-incorrect"]').some(visible)) {
           current.graded = true;
           clearTimeout(current.gradeTimer);
           current.host.setAttribute('data-recall-graded', '');
           current.shadow.activeElement?.blur();
         }
-        if (!current.guided) hideBank(current);
+        if (current.guided) keepGuidedRow(current);
+        else hideBank(current);
         return;
       }
       unmount();
@@ -1562,7 +1564,10 @@
     }
     if (current && (current.root !== root || !current.host.isConnected)) unmount();
     if (current?.busy) {
-      if (current.bank && !current.guided && current.prompt === promptKey(root)) hideBank(current);
+      if (current.bank && current.prompt === promptKey(root)) {
+        if (current.guided) keepGuidedRow(current);
+        else hideBank(current);
+      }
       return;
     }
     if (skipped && (skipped.root !== root || skipped.prompt !== promptKey(root))) clearSkipped();

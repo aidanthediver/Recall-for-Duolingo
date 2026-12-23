@@ -1777,15 +1777,27 @@
       assert(visible(next) && next.textContent === 'Continue', 'The native feedback controls disappeared');
     });
   }
+  async function checkGradedDraft(state, field, draft, correct, answer) {
+    const feedback = stage.querySelector(correct ? '[data-test~="blame-correct"]' : '[data-test~="blame-incorrect"]');
+    assert(visible(field) && field.readOnly && field.value === draft, 'Grading lost or changed the typed answer');
+    assert(![...ui().querySelectorAll('#check,#reveal')].some(visible) && !stage.querySelector('[data-recall-dock]'),
+      'Typing controls remained visible after grading');
+    assert(feedback && visible(feedback) && (correct || feedback.textContent.includes(answer)),
+      'The lesson feedback or correction was hidden');
+    assert(visible(state.next) && !state.next.disabled && state.next.textContent === 'Continue', 'Continue was covered');
+    state.next.click();
+    await frame();
+    assert(state.continued && !field.isConnected && !field.value, 'The graded field survived Continue');
+  }
   for (const correct of [true, false]) {
     await check('Delayed ' + (correct ? 'positive' : 'negative') + ' feedback preserves native grading', async () => {
       const answer = 'I need a pear and an apple';
       const state = render({
         type: 'translate', prompt: 'Io ho bisogno di una pera e una mela.',
         items: ['pear', 'a', 'I', 'and', 'even', 'do', 'apple', 'an', 'need'], correct: answer
-      });
+      }, () => render(choice));
       englishBank(state);
-      const { lines } = nestAnswer(state);
+      const { lines, selected } = nestAnswer(state);
       const grade = state.next.onclick;
       let flashes = 0;
       state.next.onclick = async () => {
@@ -1793,6 +1805,7 @@
         await frame();
         if (visible(lines) || visible(state.options) || !ui()) flashes++;
         state.replaceFooter();
+        state.next.setAttribute('data-recall-footer', '');
         const shell = make('div', 'player-feedback');
         state.next.before(shell);
         if (!correct) shell.append(make('span', 'blame-correct-answer', answer));
@@ -1803,19 +1816,22 @@
         grade();
       };
       await frame();
-      const draft = correct ? answer : 'I need an apple';
+      const words = correct ? answer : 'I need an apple';
+      const draft = words + '.';
       const field = edit(draft);
-      const top = field.getBoundingClientRect().top;
+      const before = field.getBoundingClientRect();
       enter(draft, true);
-      await submitted(state, draft);
-      assert(!flashes && visible(state.next), 'The bank flashed or Continue was hidden');
-      if (correct) {
-        assert(visible(field) && field.readOnly && !visible(lines) && !visible(state.options) &&
-          Math.abs(field.getBoundingClientRect().top - top) <= 1, 'The correct answer changed position');
-      } else {
-        assert(!ui() && visible(lines) && visible(state.options) &&
-          visible(stage.querySelector('[data-test~="blame-incorrect"]')), 'The correction was hidden');
+      await submitted(state, words);
+      const after = field.getBoundingClientRect();
+      assert(!flashes && !visible(lines) && !visible(selected) && !visible(state.options),
+        'Grading revealed the hidden word bank');
+      assert(['top', 'left', 'width', 'height'].every(key => Math.abs(after[key] - before[key]) <= 1),
+        'The typed answer moved during grading');
+      if (!correct) {
+        const correction = stage.querySelector('[data-test="blame-correct-answer"]');
+        assert(correction && visible(correction) && correction.textContent === answer, 'The correction was hidden');
       }
+      await checkGradedDraft(state, field, draft, correct, answer);
     });
   }
   await check('A native keyboard replacing a hidden answer wrapper stays usable', async () => {
@@ -1936,8 +1952,9 @@
       englishBank(state);
       const { root, options, next } = state;
       root.prepend(make('span', '', 'NEW WORD'));
-      const { lines, selected } = nestAnswer(state);
-      const draft = correct ? library.correct : 'in a shop';
+      const { lines } = nestAnswer(state);
+      const words = correct ? library.correct : 'in a shop';
+      const draft = words + '.';
       await frame();
       const field = edit(draft);
       const geometry = () => [lines, options, field].flatMap(el => {
@@ -1951,26 +1968,17 @@
       let checks = 0;
       next.onclick = () => {
         checks++;
-        if (correct) root.querySelector('[data-recall]').remove();
+        root.querySelector('[data-recall]').remove();
       };
       enter(draft, true);
       await until(() => checks, 'The typed answer was not submitted');
       await frame();
-      assert(checks === 1 && state.picks.join(' ') === draft && stable() && field.readOnly,
+      assert(checks === 1 && state.picks.join(' ') === words && stable() && field.readOnly,
         'The answer changed or the layout moved while awaiting the grade');
       grade();
-      await submitted(state, draft);
-      assert(visible(next) && next.textContent === 'Continue' && visible(options), 'The feedback controls disappeared');
-      if (correct) {
-        assert(stable() && field.value === draft && !visible(ui().querySelector('#check')) &&
-          visible(stage.querySelector('[data-test~="blame-correct"]')), 'The correct answer changed position');
-      } else {
-        assert(!ui() && visible(selected) && visible(stage.querySelector('[data-test~="blame-incorrect"]')),
-          'The native correction was hidden');
-      }
-      next.click();
-      await frame();
-      assert(!field.isConnected && !field.value, 'The graded field survived Continue');
+      await submitted(state, words);
+      assert(stable(), 'Grading moved the guided field or its word bank');
+      await checkGradedDraft(state, field, draft, correct, library.correct);
     });
   }
   await check('Manual tiles preserve a guided draft when Check enables one frame late', async () => {
