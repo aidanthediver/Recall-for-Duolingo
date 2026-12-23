@@ -98,12 +98,53 @@ def compare_switches(request, session):
             const {left, top, width} = button.getBoundingClientRect();
             if (!button.checkVisibility({opacityProperty: true, visibilityProperty: true}) ||
                 left !== 24 || top !== 24 || width < 80 || width > 300) throw Error('Switch outside crop');
+            const face = getComputedStyle(button);
+            const bounds = el => {
+                const {x, y, width, height} = el.getBoundingClientRect();
+                return [x, y, width, height];
+            };
+            return [face.font, face.letterSpacing, face.color, face.textTransform, bounds(button),
+                ...Array.from(button.children, bounds)];
         })()"""
-        response = request('Runtime.evaluate', session, expression=script, awaitPromise=True)
+        response = request('Runtime.evaluate', session, expression=script, awaitPromise=True, returnByValue=True)
         if 'exceptionDetails' in response:
             raise SystemExit(response['result'].get('description', 'Switch snapshot failed'))
-        return request('Page.captureScreenshot', session, format='png',
-                       clip=dict(x=20, y=20, width=308, height=58, scale=1))['data']
+        png = request('Page.captureScreenshot', session, format='png',
+                      clip=dict(x=20, y=20, width=308, height=58, scale=1))['data']
+        return png, response['result']['value']
+
+    def compare(label, expected, actual):
+        if expected[0] == actual[0]:
+            return
+        # Compare RGBA pixels independently of compression and PNG metadata.
+        script = """(async images => {
+            const canvas = new OffscreenCanvas(308, 58);
+            const ctx = canvas.getContext('2d');
+            const pixels = [];
+            for (const source of images) {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + source;
+                await image.decode();
+                ctx.clearRect(0, 0, 308, 58);
+                ctx.drawImage(image, 0, 0);
+                pixels.push(new Uint32Array(ctx.getImageData(0, 0, 308, 58).data.buffer));
+            }
+            let left = 308, right = 0, top = 58, bottom = 0, count = 0;
+            pixels[0].forEach((value, i) => {
+                if (value === pixels[1][i]) return;
+                const x = i % 308, y = Math.floor(i / 308);
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+                count++;
+            });
+            return {count, left, right, top, bottom};
+        })""" + '(' + json.dumps([expected[0], actual[0]]) + ')'
+        result = request('Runtime.evaluate', session, expression=script, awaitPromise=True, returnByValue=True)
+        diff = result['result'].get('value')
+        if not diff or diff['count']:
+            raise SystemExit(f'{label} pixel mismatch {diff}. Reference {expected[1]}. Recall {actual[1]}')
 
     # Give the fictional lesson distinct colours, typography and icons so a
     # fallback derived from Skip and Check cannot accidentally pass.
@@ -133,12 +174,11 @@ def compare_switches(request, session):
         native().click();
         native().querySelector('path').setAttribute('d', 'M0 0h22v9H0zM4 12h14v4H4z');
     """)
-    if bank == keyboard:
+    if bank[0] == keyboard[0]:
         raise SystemExit('The two reference switches produced identical screenshots')
-    if bank != snapshot("document.querySelector('#bank').click(); const target = reveal;"):
-        raise SystemExit('Use word bank pixels differ from the offline reference')
-    if keyboard != snapshot("reveal().click(); const target = () => document.querySelector('[data-recall-return]');"):
-        raise SystemExit('Use keyboard pixels differ from the offline reference')
+    compare('Use word bank', bank, snapshot("document.querySelector('#bank').click(); const target = reveal;"))
+    compare('Use keyboard', keyboard, snapshot(
+        "reveal().click(); const target = () => document.querySelector('[data-recall-return]');"))
     print('Both mode switches match the offline reference pixel for pixel')
 
 
