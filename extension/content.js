@@ -667,7 +667,8 @@
   function typography(css) {
     const result = {};
     for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch',
-      'fontFeatureSettings', 'fontVariationSettings', 'letterSpacing', 'wordSpacing', 'lineHeight']) {
+      'fontFeatureSettings', 'fontVariationSettings', 'fontKerning', 'fontOpticalSizing', 'fontSynthesis',
+      'textRendering', 'webkitFontSmoothing', 'letterSpacing', 'wordSpacing', 'lineHeight']) {
       if (css[prop]) result[prop] = css[prop];
     }
     return result;
@@ -788,6 +789,7 @@
       label.getBoundingClientRect().left - icon.getBoundingClientRect().right;
     native[typing ? 'bank' : 'keyboard'] = {
       action: { ...typography(text), color: text.color, textTransform: text.textTransform,
+        textShadow: text.textShadow, appearance: face.appearance,
         padding: face.padding, gap: gap >= 0 && gap <= 24 ? gap + 'px' : '10px' },
       width: sized && width, height: sized && height, color: graphic.color, icon: icon && iconGeometry(icon)
     };
@@ -2052,8 +2054,8 @@
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
     '@container (max-width:270px){#message{height:40px}}',
     '#reveal,#remember{min-height:50px;padding:5px 16px;border:2px solid var(--edge);border-bottom-width:4px;border-radius:12px;font-size:18px;font-weight:500}',
-    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:4px 0 8px;text-transform:uppercase;translate:0 var(--mode-offset,0px)}',
-    ':host([data-recall-dock]) #reveal{height:100%;min-height:0}',
+    ':host(:is([data-recall="bank"],[data-recall-dock])) #reveal{display:flex;align-items:center;gap:10px;border:0;padding:4px 0 8px;text-transform:uppercase}',
+    ':host([data-recall-dock]) #reveal{position:relative;top:var(--mode-offset,0px);height:100%;min-height:0}',
     ':host([data-recall-dock]) .actions{position:absolute;justify-content:center;flex-wrap:nowrap;pointer-events:none}',
     ':host([data-recall-dock]) button{pointer-events:auto}',
     ':host([data-recall-dock]) #check{position:absolute;left:100%;top:0;width:var(--check-width)!important;height:100%;min-height:0!important}',
