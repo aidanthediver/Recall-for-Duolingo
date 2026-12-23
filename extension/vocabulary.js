@@ -559,7 +559,215 @@
     zh: ['白|白色', '黑|黑色', '红|红色', '黄|黄色', '绿|绿色', '蓝|蓝色', '橙色', '紫|紫色', '粉红色|粉色', '棕色|褐色', '灰|灰色']
   });
   for (const forms of Object.values(colours)) Object.freeze(forms);
-  globalThis.RecallColours = colours;
+
+  // Big, small. Each column contains positive forms only.
+  const size = Object.freeze({
+    'zh-Hant': ['大', '小'],
+    ar: ['كبير|كبيرة|كبار', 'صغير|صغيرة|صغار'],
+    bn: ['বড়|বড়ো', 'ছোট|ছোটো'],
+    ca: ['gran|grans', 'petit|petita|petits|petites'],
+    cs: ['velký|velká|velké|velcí|velkou', 'malý|malá|malé|malí|malou'],
+    cy: ['mawr|fawr|mawrion', 'bach|fach|bychan|fechan'],
+    da: ['stor|stort|store', 'lille|små'],
+    de: [
+      'groß|große|großer|großes|großen|großem|gross|grosse|grosser|grosses|grossen|grossem',
+      'klein|kleine|kleines|kleinen|kleinem'
+    ],
+    el: ['μεγάλος|μεγάλη|μεγάλο|μεγάλοι|μεγάλες|μεγάλα', 'μικρός|μικρή|μικρό|μικροί|μικρές|μικρά'],
+    en: ['big|large', 'small|little'],
+    eo: ['granda|grandaj|grandan|grandajn', 'malgranda|malgrandaj|malgrandan|malgrandajn'],
+    es: ['grande|grandes', 'pequeño|pequeña|pequeños|pequeñas'],
+    et: ['suur|suured|suure|suurt', 'väike|väikesed|väikese|väikest'],
+    fi: ['iso|isot|isoa|ison|isoja|suuri|suuret|suurta|suuren|suuria', 'pieni|pienet|pientä|pienen|pieniä'],
+    fr: ['grand|grande|grands|grandes|gros|grosse|grosses', 'petit|petite|petits|petites'],
+    ga: ['mór|mhór|móra|mhóra', 'beag|bheag|beaga|bheaga'],
+    gd: ['mòr|mhòr|mòra|mhòra', 'beag|bheag|beaga|bheaga'],
+    haw: ['nui', 'liʻiliʻi'],
+    he: ['גדול|גדולה|גדולים|גדולות', 'קטן|קטנה|קטנים|קטנות'],
+    hi: ['बड़ा|बड़ी|बड़े', 'छोटा|छोटी|छोटे'],
+    hr: ['velik|veliki|velika|veliko|velike|veliku', 'mali|mala|malo|male|malu'],
+    hu: ['nagy|nagyok|nagyot', 'kicsi|kicsik|kis'],
+    id: ['besar', 'kecil'],
+    is: ['stór|stórt|stórir|stórar|stóri|stóra|stóru', 'lítill|lítil|lítið|litlir|litlar|litli|litla|litlu'],
+    it: ['grande|grandi|grosso|grossa|grossi|grosse', 'piccolo|piccola|piccoli|piccole'],
+    ja: ['大きい|大きな|おおきい|おおきな', '小さい|小さな|ちいさい|ちいさな'],
+    ko: ['크다|큰|커요|큽니다|커', '작다|작은|작아요|작습니다|작아'],
+    lt: ['didelis|didelė|dideli|didelės|didelį|didelę', 'mažas|maža|maži|mažos|mažą'],
+    lv: ['liels|liela|lieli|lielas|lielu', 'mazs|maza|mazi|mazas|mazu'],
+    mi: ['nui', 'iti|itiiti'],
+    ms: ['besar', 'kecil'],
+    nb: ['stor|stort|store', 'liten|lita|lite|lille|små'],
+    nl: ['groot|grote', 'klein|kleine'],
+    nn: ['stor|stort|store', 'liten|lita|lite|vesle|små'],
+    no: ['stor|stort|store', 'liten|lita|lite|lille|små'],
+    pl: ['duży|duża|duże|duzi|dużą|wielki|wielka|wielkie|wielką', 'mały|mała|małe|mali|małą'],
+    pt: ['grande|grandes', 'pequeno|pequena|pequenos|pequenas'],
+    ro: ['mare|mari', 'mic|mică|mici'],
+    ru: [
+      'большой|большая|большое|большие|большую|большого|больших',
+      'маленький|маленькая|маленькое|маленькие|маленькую|маленького|маленьких'
+    ],
+    sk: ['veľký|veľká|veľké|veľkí|veľkú', 'malý|malá|malé|malí|malú'],
+    sl: ['velik|veliki|velika|veliko|velike', 'majhen|majhna|majhno|majhni|majhne'],
+    sv: ['stor|stort|stora', 'liten|litet|lilla|lille|små'],
+    th: ['ใหญ่', 'เล็ก'],
+    tr: ['büyük', 'küçük'],
+    uk: [
+      'великий|велика|велике|великі|велику',
+      'малий|мала|мале|малі|малу|маленький|маленька|маленьке|маленькі|маленьку'
+    ],
+    vi: ['lớn|to', 'nhỏ|bé'],
+    zh: ['大', '小']
+  });
+  for (const forms of Object.values(size)) Object.freeze(forms);
+
+  // Hot, cold, fast, slow, open, closed.
+  const contrasts = Object.freeze({
+    'zh-Hant': ['熱', '冷', '快', '慢', '開|開著', '關|關著'],
+    ar: [
+      'ساخن|ساخنة|حار|حارة', 'بارد|باردة', 'سريع|سريعة', 'بطيء|بطيئة', 'مفتوح|مفتوحة', 'مغلق|مغلقة'
+    ],
+    bn: ['গরম', 'ঠান্ডা|ঠাণ্ডা', 'দ্রুত', 'ধীর', 'খোলা', 'বন্ধ'],
+    ca: [
+      'calent|calenta|calents|calentes', 'fred|freda|freds|fredes', 'ràpid|ràpida|ràpids|ràpides',
+      'lent|lenta|lents|lentes', 'obert|oberta|oberts|obertes', 'tancat|tancada|tancats|tancades'
+    ],
+    cs: [
+      'horký|horká|horké', 'studený|studená|studené', 'rychlý|rychlá|rychlé|rychlí', 'pomalý|pomalá|pomalé|pomalí',
+      'otevřený|otevřená|otevřené|otevřeno', 'zavřený|zavřená|zavřené|zavřeno'
+    ],
+    cy: ['poeth|boeth', 'oer', 'cyflym|gyflym', 'araf', 'agored|ar agor', 'ar gau|caeedig'],
+    da: [
+      'varm|varmt|varme', 'kold|koldt|kolde', 'hurtig|hurtigt|hurtige', 'langsom|langsomt|langsomme',
+      'åben|åbent|åbne', 'lukket|lukkede'
+    ],
+    de: ['heiß|heiss', 'kalt', 'schnell', 'langsam', 'offen|geöffnet', 'geschlossen'],
+    el: [
+      'ζεστός|ζεστή|ζεστό|ζεστοί|ζεστές|ζεστά', 'κρύος|κρύα|κρύο|κρύοι|κρύες',
+      'γρήγορος|γρήγορη|γρήγορο|γρήγοροι|γρήγορες|γρήγορα', 'αργός|αργή|αργό|αργοί|αργές|αργά',
+      'ανοιχτός|ανοιχτή|ανοιχτό|ανοιχτοί|ανοιχτές|ανοιχτά', 'κλειστός|κλειστή|κλειστό|κλειστοί|κλειστές|κλειστά'
+    ],
+    en: ['hot', 'cold', 'fast|quick', 'slow', 'open', 'closed|shut'],
+    eo: ['varma|varmaj', 'malvarma|malvarmaj', 'rapida|rapidaj', 'malrapida|malrapidaj', 'malfermita|malfermitaj', 'fermita|fermitaj'],
+    es: [
+      'caliente|calientes', 'frío|fría|fríos|frías', 'rápido|rápida|rápidos|rápidas', 'lento|lenta|lentos|lentas',
+      'abierto|abierta|abiertos|abiertas', 'cerrado|cerrada|cerrados|cerradas'
+    ],
+    et: ['kuum|kuumad', 'külm|külmad', 'kiire|kiired', 'aeglane|aeglased', 'avatud|lahti', 'suletud|kinni'],
+    fi: [
+      'kuuma|kuumat|kuumaa|kuumia', 'kylmä|kylmät|kylmää|kylmiä', 'nopea|nopeat|nopeaa|nopeita',
+      'hidas|hitaat|hidasta|hitaita', 'auki|avoin|avoimet', 'kiinni|suljettu|suljetut'
+    ],
+    fr: [
+      'chaud|chaude|chauds|chaudes', 'froid|froide|froids|froides', 'rapide|rapides', 'lent|lente|lents|lentes',
+      'ouvert|ouverte|ouverts|ouvertes', 'fermé|fermée|fermés|fermées'
+    ],
+    ga: ['te', 'fuar', 'tapa|gasta', 'mall', 'oscailte|ar oscailt', 'dúnta|iata'],
+    gd: ['teth', 'fuar', 'luath', 'slaodach', 'fosgailte', 'dùinte'],
+    haw: ['wela', 'anu|anuanu', 'wikiwiki|wiki', 'lohi', 'hāmama', 'pani ʻia'],
+    he: [
+      'חם|חמה|חמים|חמות', 'קר|קרה|קרים|קרות', 'מהיר|מהירה|מהירים|מהירות', 'איטי|איטית|איטיים|איטיות',
+      'פתוח|פתוחה|פתוחים|פתוחות', 'סגור|סגורה|סגורים|סגורות'
+    ],
+    hi: ['गरम|गर्म', 'ठंडा|ठंडी|ठंडे', 'तेज़|तेज', 'धीमा|धीमी|धीमे', 'खुला|खुली|खुले', 'बंद|बन्द'],
+    hr: [
+      'vruć|vruća|vruće|vrući', 'hladan|hladna|hladno|hladni|hladne', 'brz|brza|brzo|brzi|brze',
+      'spor|spora|sporo|spori|spore', 'otvoren|otvorena|otvoreno|otvoreni|otvorene',
+      'zatvoren|zatvorena|zatvoreno|zatvoreni|zatvorene'
+    ],
+    hu: ['forró|forrók', 'hideg|hidegek', 'gyors|gyorsak', 'lassú|lassúak', 'nyitva|nyitott', 'zárva|zárt'],
+    id: ['panas', 'dingin', 'cepat', 'lambat', 'terbuka|buka', 'tertutup|tutup'],
+    is: [
+      'heitur|heit|heitt|heitir|heitar', 'kaldur|köld|kalt|kaldir|kaldar', 'hraður|hröð|hratt|hraðir|hraðar',
+      'hægur|hæg|hægt|hægir|hægar', 'opinn|opin|opið|opnir|opnar', 'lokaður|lokuð|lokað|lokaðir|lokaðar'
+    ],
+    it: [
+      'caldo|calda|caldi|calde', 'freddo|fredda|freddi|fredde', 'veloce|veloci|rapido|rapida|rapidi|rapide',
+      'lento|lenta|lenti|lente', 'aperto|aperta|aperti|aperte', 'chiuso|chiusa|chiusi|chiuse'
+    ],
+    ja: [
+      '暑い|熱い|あつい', '寒い|冷たい|さむい|つめたい', '速い|はやい', '遅い|おそい',
+      '開いている|開いています|あいている|あいています', '閉まっている|閉まっています|しまっている|しまっています'
+    ],
+    ko: [
+      '덥다|더워요|덥습니다|뜨겁다|뜨거워요|뜨겁습니다', '춥다|추워요|춥습니다|차갑다|차가워요|차갑습니다',
+      '빠르다|빨라요|빠릅니다', '느리다|느려요|느립니다',
+      '열려 있다|열려 있어요|열려 있습니다', '닫혀 있다|닫혀 있어요|닫혀 있습니다'
+    ],
+    lt: [
+      'karštas|karšta|karšti|karštos', 'šaltas|šalta|šalti|šaltos', 'greitas|greita|greiti|greitos',
+      'lėtas|lėta|lėti|lėtos', 'atidarytas|atidaryta|atidaryti|atidarytos|atviras|atvira|atviri|atviros',
+      'uždarytas|uždaryta|uždaryti|uždarytos|uždaras|uždara|uždari|uždaros'
+    ],
+    lv: [
+      'karsts|karsta|karsti|karstas', 'auksts|auksta|auksti|aukstas', 'ātrs|ātra|ātri|ātras',
+      'lēns|lēna|lēni|lēnas', 'atvērts|atvērta|atvērti|atvērtas', 'slēgts|slēgta|slēgti|slēgtas|ciet'
+    ],
+    mi: ['wera', 'makariri', 'tere', 'pōturi', 'tuwhera|tuhera', 'kati'],
+    ms: ['panas', 'sejuk|dingin', 'cepat|laju|pantas', 'lambat|perlahan', 'terbuka|dibuka', 'tertutup|ditutup'],
+    nb: [
+      'varm|varmt|varme', 'kald|kaldt|kalde', 'rask|raskt|raske', 'langsom|langsomt|langsomme|treg|tregt|trege',
+      'åpen|åpent|åpne', 'stengt|stengte|lukket|lukkede'
+    ],
+    nl: ['heet', 'koud', 'snel', 'langzaam|traag', 'open|geopend', 'gesloten|dicht'],
+    nn: [
+      'varm|varmt|varme', 'kald|kaldt|kalde', 'rask|raskt|raske', 'sein|seint|seine',
+      'open|ope|opent|opne', 'stengd|stengt|stengde|lukka'
+    ],
+    no: [
+      'varm|varmt|varme', 'kald|kaldt|kalde', 'rask|raskt|raske', 'langsom|langsomt|langsomme|treg|tregt|trege',
+      'åpen|åpent|åpne', 'stengt|stengte|lukket|lukkede'
+    ],
+    pl: [
+      'gorący|gorąca|gorące', 'zimny|zimna|zimne|zimni', 'szybki|szybka|szybkie|szybcy',
+      'wolny|wolna|wolne|wolni|powolny|powolna|powolne|powolni',
+      'otwarty|otwarta|otwarte|otwarci', 'zamknięty|zamknięta|zamknięte|zamknięci'
+    ],
+    pt: [
+      'quente|quentes', 'frio|fria|frios|frias', 'rápido|rápida|rápidos|rápidas', 'lento|lenta|lentos|lentas',
+      'aberto|aberta|abertos|abertas', 'fechado|fechada|fechados|fechadas'
+    ],
+    ro: [
+      'fierbinte|fierbinți', 'rece|reci', 'rapid|rapidă|rapizi|rapide', 'lent|lentă|lenți|lente',
+      'deschis|deschisă|deschiși|deschise', 'închis|închisă|închiși|închise'
+    ],
+    ru: [
+      'горячий|горячая|горячее|горячие|жарко', 'холодный|холодная|холодное|холодные|холодно',
+      'быстрый|быстрая|быстрое|быстрые', 'медленный|медленная|медленное|медленные',
+      'открыт|открыта|открыто|открыты|открытый|открытая|открытое|открытые',
+      'закрыт|закрыта|закрыто|закрыты|закрытый|закрытая|закрытое|закрытые'
+    ],
+    sk: [
+      'horúci|horúca|horúce', 'studený|studená|studené', 'rýchly|rýchla|rýchle|rýchli',
+      'pomalý|pomalá|pomalé|pomalí', 'otvorený|otvorená|otvorené|otvorení', 'zatvorený|zatvorená|zatvorené|zatvorení'
+    ],
+    sl: [
+      'vroč|vroča|vroče|vroči', 'hladen|hladna|hladno|hladni|hladne|mrzel|mrzla|mrzlo|mrzli|mrzle',
+      'hiter|hitra|hitro|hitri|hitre', 'počasen|počasna|počasno|počasni|počasne',
+      'odprt|odprta|odprto|odprti|odprte', 'zaprt|zaprta|zaprto|zaprti|zaprte'
+    ],
+    sv: [
+      'varm|varmt|varma|het|hett|heta', 'kall|kallt|kalla', 'snabb|snabbt|snabba', 'långsam|långsamt|långsamma',
+      'öppen|öppet|öppna', 'stängd|stängt|stängda'
+    ],
+    th: ['ร้อน', 'เย็น|หนาว', 'เร็ว', 'ช้า', 'เปิด|เปิดอยู่', 'ปิด|ปิดอยู่'],
+    tr: ['sıcak', 'soğuk', 'hızlı|çabuk', 'yavaş', 'açık', 'kapalı'],
+    uk: [
+      'гарячий|гаряча|гаряче|гарячі|спекотно', 'холодний|холодна|холодне|холодні|холодно',
+      'швидкий|швидка|швидке|швидкі', 'повільний|повільна|повільне|повільні',
+      'відкритий|відкрита|відкрите|відкриті|відчинений|відчинена|відчинене|відчинені',
+      'закритий|закрита|закрите|закриті|зачинений|зачинена|зачинене|зачинені'
+    ],
+    vi: ['nóng', 'lạnh', 'nhanh', 'chậm', 'mở|đang mở', 'đóng|đã đóng'],
+    zh: ['热', '冷', '快', '慢', '开|开着', '关|关着']
+  });
+  for (const forms of Object.values(contrasts)) Object.freeze(forms);
+
+  const pair = start => Object.freeze(Object.fromEntries(Object.entries(contrasts)
+    .map(([code, row]) => [code, Object.freeze(row.slice(start, start + 2))])));
+  globalThis.RecallMeanings = Object.freeze({
+    colour: colours, size, temperature: pair(0), speed: pair(2), openness: pair(4)
+  });
 
   for (const vocabulary of Object.values(nouns)) Object.freeze(vocabulary);
   globalThis.RecallVocabulary = Object.freeze(nouns);

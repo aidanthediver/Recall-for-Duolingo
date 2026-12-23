@@ -1123,9 +1123,115 @@ test('compound nouns keep their meaning even when the first word is also a noun'
   assert.equal(wrongMeaning('I need a tomato', 'Necesito un gato', ['Necesito', 'un', 'tomate'], 'es', 'en'), true);
 });
 
+test('strict practice distinguishes big from small in every translation direction', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const { meaningGroups: { size } } = require('../extension/matcher.js');
+  const checked = new Set();
+  for (const from of languages) {
+    const prompt = size[from][0].split('|')[0];
+    for (const to of languages) {
+      if (from === to) continue;
+      const { source, target, key } = direction(from, to);
+      const [big, small] = size[to].map(forms => forms.split('|')[0]);
+      const mistake = (text, tiles) => wrongMeaning(prompt, text, tiles, target.tag, source.tag);
+      assert.equal(mistake(small, [big]), true, key);
+      assert.equal(mistake(big, [big]), false, key);
+      assert.equal(mistake(small, [big, small]), false, key);
+      checked.add(key);
+    }
+  }
+  assert.equal(checked.size, 2162);
+});
+
+test('strict practice protects equivalent forms and spelling slips across meaning groups', () => {
+  const { meaningGroups } = require('../extension/matcher.js');
+  // Check each variant once against a different language. An empty cell
+  // makes no claim, and a variant need not be a safe automatic correction.
+  for (const [group, table] of Object.entries(meaningGroups)) {
+    for (const [target, row] of Object.entries(table)) {
+      const source = target === 'en' ? 'it' : 'en';
+      assert.equal(row.length, group === 'colour' ? 11 : 2, group + '/' + target);
+      for (const [index, entry] of row.entries()) {
+        if (!entry) continue;
+        const cue = table[source][index].split('|')[0];
+        const variants = entry.split('|');
+        for (const form of variants) {
+          const name = group + '/' + target + '/' + form;
+          assert.ok(form && form === form.trim(), name);
+          assert.equal(wrongMeaning(cue, form, [variants[0]], target, source), false, name);
+        }
+      }
+    }
+  }
+  // Use independent examples for clear contrasts, without assuming that
+  // every apparent opposite is distinct enough to justify a penalty.
+  for (const [prompt, expected, opposite, slip] of [
+    ['grande', 'large', 'small', 'smal'],
+    ['caldo', 'hot', 'cold', 'clod'],
+    ['veloce', 'fast', 'slow', 'slwo'],
+    ['aperto', 'open', 'closed', 'clsoed']
+  ]) {
+    assert.equal(wrongMeaning(prompt, opposite, [expected], 'en', 'it'), true, prompt);
+    assert.equal(wrongMeaning(prompt, slip, [expected], 'en', 'it'), false, prompt);
+    assert.equal(wrongMeaning(prompt, opposite, [expected, opposite], 'en', 'it'), false, prompt);
+  }
+});
+
+test('descriptions compare the same meaning independently of word order and direction', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['it', 'en', 'Il cappello è grande.', 'The hat is small', ['the', 'hat', 'is', 'big']],
+    ['fr', 'en', 'Un petit chat', 'a big cat', ['a', 'cat', 'small']],
+    ['en', 'it', 'A large dog', 'Un cane piccolo', ['grande', 'un', 'cane']],
+    ['en', 'it', 'The hat is small.', 'Il cappello è grande', ['Il', 'cappello', 'è', 'piccolo']],
+    ['fr', 'es', 'La porte est ouverte.', 'La puerta está cerrada', ['La puerta', 'está abierta']],
+    ['it', 'en', 'Il gatto bianco è grande.', 'The white cat is small', ['the', 'white cat', 'is', 'big']],
+    ['en', 'zh', 'The tea is cold.', '茶很热', ['茶', '很', '冷']],
+    ['zh', 'en', '这辆车很快。', 'The car is slow', ['The', 'car', 'is', 'fast']]
+  ]) assert.equal(wrongMeaning(prompt, draft, bank, target, source), true, prompt);
+  const bank = ['The', 'hat', 'is', 'large'];
+  assert.equal(wrongMeaning('Il cappello è grande.', 'The hat is small', bank, 'en'), true);
+  assert.equal(wrongMeaning('grande', 'small', ['big'], 'en'), true);
+  assert.equal(wrongMeaning('كبير؟', 'small', ['big'], 'en', 'ar'), false);
+  for (const draft of ['The hat is large', 'The hat is big', 'The hat is smal', 'The hat is hot',
+    'The hat is a little small', 'The hat is not small', 'The hat is small or big', 'The coat is small']) {
+    assert.equal(wrongMeaning('Il cappello è grande.', draft, bank, 'en', 'it'), false, draft);
+  }
+  assert.equal(wrongMeaning('小学生', 'big', ['small'], 'en', 'zh'), false);
+  assert.equal(wrongMeaning('Il gatto bianco è grande.', 'The yellow cat is small',
+    ['the', 'yellow', 'cat', 'is', 'big'], 'en', 'it'), false);
+});
+
+test('only an equivalent description can replace an unavailable word', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['it', 'en', 'Un gatto grande', 'a large cat', ['a', 'big', 'cat']],
+    ['it', 'en', 'Il cappello è grande.', 'The hat is large', ['The', 'hat', 'is', 'big']],
+    ['zh', 'en', '这辆车很快。', 'The car is quick', ['the car', 'is', 'fast']],
+    ['en', 'it', 'Laika is fast.', 'Laika è rapida', ['Laika', 'è', 'veloce']],
+    ['it', 'de', 'La porta è aperta.', 'Die Tür ist geöffnet', ['Die Tür', 'ist', 'offen']]
+  ]) {
+    assert.deepEqual(wordSense(prompt, draft, bank, target, source)?.indices, bank.map((_, i) => i), draft);
+    assert.equal(wordSense(prompt, draft, bank, target, source, { synonyms: false }), null);
+  }
+  assert.equal(wordSense('The hat is small.', 'Il cappello è piccola', ['Il cappello è piccolo'], 'it', 'en'), null);
+});
+
+test('all listed colours are distinct in simple descriptions', () => {
+  const colours = [
+    ['bianco', 'white'], ['nero', 'black'], ['rosso', 'red'], ['giallo', 'yellow'],
+    ['verde', 'green'], ['blu', 'blue'], ['arancione', 'orange'], ['viola', 'purple'],
+    ['rosa', 'pink'], ['marrone', 'brown'], ['grigio', 'grey']
+  ];
+  for (const [cue, expected] of colours) {
+    for (const [, typed] of colours) {
+      assert.equal(wrongMeaning('Il cappello è ' + cue, 'The hat is ' + typed,
+        ['the', 'hat', 'is', expected], 'en', 'it'), expected !== typed, cue + '/' + typed);
+    }
+  }
+});
+
 test('strict practice checks colour contrasts in every translation direction', () => {
   const { languages, direction } = require('../extension/hints.js');
-  const { colourForms } = require('../extension/matcher.js');
+  const { meaningGroups: { colour: colourForms } } = require('../extension/matcher.js');
   assert.deepEqual(Object.keys(colourForms).sort(), [...languages].sort());
   const checked = new Set();
   for (const source of languages) {
