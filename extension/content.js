@@ -1277,11 +1277,15 @@
     }
     if (!group?.contains(s.next) || group.contains(s.root) || group === document.body) return false;
     s.skipRequested = true;
+    s.message.textContent = '';
+    s.input.removeAttribute('aria-invalid');
     forgetAttempt();
-    s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = true;
-    setTimeout(() => {
-      if (current !== s) return;
-      s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = false;
+    // A strict miss can grade through Skip instead of Check. Preserve
+    // the same read-only answer while the lesson shows its correction.
+    s.submitted = s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = true;
+    s.gradeTimer = setTimeout(() => {
+      if (current !== s || s.graded) return;
+      s.submitted = s.busy = s.input.readOnly = s.show.disabled = s.send.disabled = false;
       s.message.textContent = 'Check the lesson controls.';
       schedule();
     }, 1200);

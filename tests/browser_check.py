@@ -77,7 +77,7 @@ def lessons(request):
         time.sleep(0.25)
 
 
-def check_exercise_settings(evaluate, wait):
+def check_exercise_settings(request, session, evaluate, wait):
     # Run the installed scripts against a synthetic exercise in this temporary
     # extension page. The popup and exercise share Chrome's real local storage.
     evaluate("""(async () => {
@@ -111,8 +111,8 @@ def check_exercise_settings(evaluate, wait):
         next.disabled = true;
         document.body.prepend(root, next);
         window.fixture = {
-            bank,
-            get host() { return root.querySelector('[data-recall="bank"]'); },
+            bank, root, next, make,
+            get host() { return root.querySelector('[data-recall]'); },
             get ui() { return chrome.dom.openOrClosedShadowRoot(this.host); },
             get message() { return this.ui.querySelector('#message').textContent; },
             edit(value) {
@@ -163,6 +163,76 @@ def check_exercise_settings(evaluate, wait):
     if evaluate("!!fixture.picked"):
         raise SystemExit('A disabled draft transfer still clicked a tile')
     print('Draft transfer respected the saved preference')
+
+    # Exercise strict practice with a trusted Enter in this temporary profile.
+    # Only the synthetic lesson handles Skip and Continue.
+    evaluate("""(() => {
+        const {root, bank, next, make} = fixture;
+        fixture.toggle.remove();
+        const badge = make('span', 'badge');
+        root.prepend(badge);
+        root.querySelector('h1').textContent = 'Write this in English';
+        const prompt = root.querySelector('[data-test="hint-sentence"]');
+        prompt.lang = 'it';
+        bank.lang = 'en';
+        const footer = make('div', 'player-footer');
+        const skip = make('button', 'player-skip', 'Skip');
+        next.before(footer);
+        footer.append(skip, next);
+        fixture.feedback = make('p', 'blame blame-incorrect');
+        skip.onclick = () => {
+            fixture.skips++;
+            next.before(fixture.feedback);
+            next.textContent = 'Continue';
+            next.disabled = false;
+        };
+        next.onclick = () => { fixture.continued = true; };
+        fixture.practice = (title, [question, labels, draft, answer]) => {
+            badge.textContent = title;
+            prompt.textContent = question;
+            bank.replaceChildren(...labels.map(label => make('button', 'challenge-tap-token', label)));
+            fixture.feedback.remove();
+            fixture.feedback.textContent = answer;
+            next.textContent = 'Check';
+            next.disabled = true;
+            fixture.skips = 0;
+            fixture.draft = draft;
+        };
+    })()""")
+    sweater = ('Va bene, il maglione è qui.', ['Okay', 'the', 'dress', 'sweater', 'is', 'here'],
+               'Okay, the t-shirt is here', 'Okay, the sweater is here.')
+    shirt = ('Anche la maglietta è nera.', ['black', 'also', 'the', 'is', 'T-shirt'],
+             'Also the sweater is black', 'Also the T-shirt is black.')
+    for badge, mode, sample in [('PREVIOUS MISTAKE', 'bank', sweater), ('NEW WORD', 'guided', sweater),
+                                ('PREVIOUS MISTAKE', 'bank', shirt)]:
+        evaluate(f"fixture.practice('{badge}', {json.dumps(sample)})")
+        for strict in (False, True):
+            enabled = json.dumps(strict)
+            evaluate(f"""chrome.storage.local.set(Object.fromEntries(Array.from(
+                document.querySelectorAll('[role=switch]'), el => [el.id, el.id !== 'strict' || {enabled}])))""")
+            wait(f"""fixture.host?.dataset.recall === '{mode}' &&
+                document.querySelector('#strict').checked === {enabled} &&
+                !document.querySelector('[role=switch]:not(#strict):not(:checked)')""")
+            evaluate("""fixture.edit(fixture.draft);
+                fixture.field = fixture.ui.querySelector('textarea');
+                fixture.field.focus()""")
+            for event in ('rawKeyDown', 'keyUp'):
+                request('Input.dispatchKeyEvent', session, type=event, key='Enter', code='Enter',
+                        windowsVirtualKeyCode=13)
+            if not strict:
+                wait('fixture.skips || fixture.picked || !!fixture.message')
+                if evaluate('fixture.skips || fixture.picked || fixture.field.readOnly'):
+                    raise SystemExit(f'Strict practice acted while switched off for {sample[0]}')
+        wait('fixture.skips && fixture.host?.hasAttribute("data-recall-graded")')
+        # A delayed fallback must not unlock the answer after the grade arrives.
+        time.sleep(1.3)
+        if not evaluate("""fixture.skips === 1 && !fixture.picked && !fixture.continued &&
+            fixture.field.readOnly && fixture.field.value === fixture.draft && !fixture.message &&
+            fixture.next.textContent === 'Continue' && !fixture.next.disabled &&
+            [fixture.field, fixture.feedback, fixture.next].every(el =>
+                el.checkVisibility({visibilityProperty: true, opacityProperty: true}))"""):
+            raise SystemExit(f'Strict practice changed the answer or hid feedback for {sample[0]}')
+    print('Strict practice requested Skip once and preserved the draft, correction, and Continue')
 
 
 def check_popup(request, folder, profile):
@@ -297,7 +367,7 @@ def check_popup(request, folder, profile):
     if not seeded.get('personalised') or seeded.get('hintEpoch') != stored['hintGeneration']:
         raise SystemExit('Expected active sample history in the first profile')
     print('Personalised hints enabled, paused, cleared, and re-enabled')
-    check_exercise_settings(evaluate, wait)
+    check_exercise_settings(request, session, evaluate, wait)
     return extension
 
 

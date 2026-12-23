@@ -607,6 +607,19 @@
     await submitted(state, 'Okay the dress is here');
     assert(stage.querySelector('[data-test~="blame-incorrect"]'), 'The noun was corrected automatically');
   });
+  for (const [prompt, draft, items, correct] of [
+    ['Va bene, il maglione è qui.', 'OK, the jumper is here', ['is', 'here', 'Okay', 'the', 'sweater'],
+      'Okay the sweater is here'],
+    ['Anche la maglietta è nera.', 'Also the shirt is black', ['black', 'too', 'the', 'is', 'T-shirt'],
+      'the T-shirt is black too']
+  ]) {
+    await check('A garment alternative keeps the meaning of ' + prompt, async () => {
+      const state = await guidedBank({ type: 'translate', prompt, items, correct }, 'en');
+      enter(draft, true);
+      await submitted(state, correct);
+      assert(ui()?.querySelector('textarea')?.value === draft, 'The learner’s clothing term was lost');
+    });
+  }
   await check('Yes, okay maps to a complete reply for Sì, va bene', async () => {
     const state = await start({
       type: 'translate', prompt: 'Sì, va bene.',
