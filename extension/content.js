@@ -809,7 +809,7 @@
   function styleMode(button, controls, bank) {
     const sample = bank ? controls.bank : controls.keyboard;
     const common = sample || controls.bank || controls.keyboard;
-    Object.assign(button.style, common?.action || controls.action);
+    Object.assign(button.style, { justifyContent: 'center' }, common?.action || controls.action);
     const icon = sample?.icon?.cloneNode(true) || modeIcon(bank);
     icon.setAttribute('aria-hidden', 'true');
     icon.setAttribute('focusable', 'false');
@@ -817,7 +817,8 @@
       width: (sample?.width || (bank ? 24 : 26)) + 'px', height: (sample?.height || (bank ? 16 : 18)) + 'px',
       flex: 'none', color: sample?.color || 'inherit', translate: sample ? 'none' : '0 2px'
     });
-    button.prepend(icon);
+    const label = node('span', button.textContent);
+    button.replaceChildren(icon, label);
   }
 
   function controlStyle(d, next) {
