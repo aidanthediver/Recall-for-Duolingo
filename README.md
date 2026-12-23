@@ -9,6 +9,8 @@ Practise recalling translations before seeing the word bank on Duolingo’s desk
 3. Choose **Load unpacked** and select the folder containing `manifest.json`.
 4. Finish any active lesson, then refresh Duolingo.
 
+The current source supports HTTPS lessons on `duolingo.com` and `duolingo.cn`, with or without `www`. For the Chinese site, use the `extension` folder from the source checkout until the next release. If your browser asks for site access, allow Recall on the Duolingo site you use. Both sites share Recall’s settings and local learning history within the same browser profile.
+
 ## Use
 
 The **Use word bank** switch identifies a converted translation. A small **Multiple choice** label identifies other hidden choices. Screen readers announce both formats.

@@ -1,6 +1,7 @@
 """Check offline lessons or install the reviewed ZIP in fresh Chrome profiles."""
 
 import argparse
+from base64 import b64encode
 from contextlib import contextmanager
 import errno
 import hashlib
@@ -16,14 +17,31 @@ import time
 from zipfile import ZipFile
 
 
+SAMPLE_LESSON = """<!doctype html><meta charset="utf-8">
+<section data-test="challenge challenge-translate">
+  <h1 data-test="challenge-header">翻译成英语</h1>
+  <p data-test="hint-sentence" lang="zh">一杯茶</p>
+  <div data-test="selected-tokens"></div>
+  <div data-test="word-bank" lang="en">
+    <button data-test="challenge-tap-token">A</button>
+    <button data-test="challenge-tap-token">tea</button>
+    <button data-test="challenge-tap-token">cup of</button>
+  </div>
+</section>
+<button data-test="player-next" disabled>检查</button>"""
+
+
 def connection(browser):
     # Keep the connection on Chrome's private pipe, without a debugging port.
-    def request(method, session=None, **params):
-        message = dict(id=1, method=method, params=params)
+    def send(number, method, session, **params):
+        message = dict(id=number, method=method, params=params)
         if session:
             message['sessionId'] = session
         browser.stdin.write(json.dumps(message).encode() + b'\0')
         browser.stdin.flush()
+
+    def request(method, session=None, **params):
+        send(1, method, session, **params)
         while True:
             while b'\0' not in data:
                 chunk = browser.stdout.read1(65536)
@@ -33,9 +51,15 @@ def connection(browser):
             end = data.index(0)
             response = json.loads(data[:end])
             del data[:end + 1]
-            if 'id' in response:  # Ignore asynchronous browser events.
-                if 'error' in response:
-                    raise SystemExit(response['error']['message'])
+            if response.get('method') == 'Fetch.requestPaused':
+                # Only the domain check intercepts documents. Answer locally
+                # while the original navigation is still awaiting a reply.
+                send(2, 'Fetch.fulfillRequest', response['sessionId'], requestId=response['params']['requestId'],
+                     responseCode=200, responseHeaders=[dict(name='Content-Type', value='text/html; charset=utf-8')],
+                     body=b64encode(SAMPLE_LESSON.encode()).decode())
+            if 'id' in response and 'error' in response:
+                raise SystemExit(response['error']['message'])
+            if response.get('id') == 1:
                 return response['result']
 
     data = bytearray()
@@ -49,6 +73,34 @@ def open_page(request, url):
     if navigation.get('errorText'):
         raise SystemExit(navigation['errorText'])
     return session
+
+
+def check_sites(request):
+    # Chrome decides whether to inject the installed extension. No lesson
+    # scripts are inserted by the test and DNS is disabled in this profile.
+    session = open_page(request, 'about:blank')
+    request('Fetch.enable', session, patterns=[dict(resourceType='Document', requestStage='Request')])
+    for host, allowed in [('duolingo.cn', True), ('www.duolingo.cn', True),
+                          ('duolingo.com', True), ('www.duolingo.com', True), ('other.duolingo.cn', False)]:
+        url = f'https://{host}/learn'
+        navigation = request('Page.navigate', session, url=url)
+        if navigation.get('errorText'):
+            raise SystemExit(navigation['errorText'])
+        deadline = time.monotonic() + 5
+        while True:
+            result = request('Runtime.evaluate', session, returnByValue=True, expression="""(() => {
+                const bank = document.querySelector('[data-test="word-bank"]');
+                if (document.readyState !== 'complete' || !bank) return null;
+                const field = document.querySelector('[data-recall="bank"]');
+                return [location.href, !!field?.checkVisibility(), bank.checkVisibility(),
+                    bank.hasAttribute('data-recall-inspected')];
+            })()""")
+            if result.get('result', {}).get('value') == [url, allowed, not allowed, allowed]:
+                break
+            if time.monotonic() >= deadline:
+                raise SystemExit(f'Unexpected Recall activation on {host}: {result}')
+            time.sleep(0.05)
+        print('Offline site check passed:', host)
 
 
 def lessons(request):
@@ -696,6 +748,7 @@ def install(asset):
             with browser(installing=True) as second:
                 if check_popup(second, folder, 2) != extension:
                     raise SystemExit('Expected the same extension ID in both profiles')
+                check_sites(second)
         print('Profile isolation passed')
 
 

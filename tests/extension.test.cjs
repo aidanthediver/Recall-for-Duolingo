@@ -24,7 +24,12 @@ test('scope is limited to Duolingo pages and local settings', () => {
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.content_scripts.length, 1);
-  assert.deepEqual(manifest.content_scripts[0].matches, ['https://www.duolingo.com/*', 'https://duolingo.com/*']);
+  const [lesson] = manifest.content_scripts;
+  assert.deepEqual(lesson.matches, [
+    'https://www.duolingo.com/*', 'https://duolingo.com/*',
+    'https://www.duolingo.cn/*', 'https://duolingo.cn/*'
+  ]);
+  assert.equal(lesson.run_at, 'document_start');
   for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'popup.js']) {
     assert.doesNotMatch(source(file), /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage)\b/);
   }
