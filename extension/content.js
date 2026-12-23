@@ -1215,8 +1215,8 @@
 
   function unavailable(s, draft, lang, hint, sense) {
     if (!settings.hints) return 'Check your wording.';
-    if (sense) return 'Try a related word for “' + sense.from + '”.';
-    const word = RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank) || hint;
+    if (sense?.from) return 'Try a related word for “' + sense.from + '”.';
+    const word = sense ? sense.review : RecallMatch.reviewWord(draft, s.labels, lang, !!s.bank) || hint;
     if (!word || word.length > 22) return 'Check your wording.';
     if (/^\p{N}{1,6}$/u.test(word) ||
         (/^en(?:-|$)/i.test(lang) && /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred)$/i.test(word)) ||
@@ -1373,7 +1373,7 @@
       s.input.focus({ preventScroll: true });
       return;
     }
-    const mistake = !indices && !sense && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
+    const mistake = !indices && !sense?.from && matchLang && !s.carried && trusted && vocabularyMistake(s, draft);
     if (mistake) {
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));

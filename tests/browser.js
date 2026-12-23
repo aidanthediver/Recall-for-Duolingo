@@ -620,6 +620,38 @@
       assert(ui()?.querySelector('textarea')?.value === draft, 'The learner’s clothing term was lost');
     });
   }
+  for (const guided of [true, false]) {
+    await check('A greeting preserves the rest of a ' + (guided ? 'guided' : 'familiar') + ' question', async () => {
+      const sample = {
+        type: 'translate', prompt: 'Salve, ci sono scarpe?',
+        items: ['are', 'shoes', 'Hello', 'there'], correct: 'Hello are there shoes'
+      };
+      const state = guided ? await guidedBank(sample, 'en') : await start(sample, englishBank);
+      for (const [draft, suspect] of [["Hi, where's the shoes", "where's"], ['Hi, where are the shoes?', 'where'],
+        ['Hi, are there boots?', 'boots']]) {
+        enter(draft, true);
+        await frame();
+        assert(!state.picks.length && !state.submissions.length &&
+          ui().querySelector('#message').textContent === 'Check “' + suspect + '”.', 'The greeting obscured the mistake');
+      }
+      const draft = guided ? 'Hi, are there any shoes?' : 'Hi, are there shoes?';
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(ui()?.querySelector('textarea')?.value === draft, 'The original greeting was lost');
+    });
+  }
+  await check('A greeting also matches across scripts', async () => {
+    const state = await start({
+      type: 'translate', prompt: '你好，Alex！', items: ['Alex', 'Bonjour'], correct: 'Bonjour Alex'
+    }, ({ root, options }) => {
+      root.querySelector('h1').textContent = 'Write this in French';
+      root.querySelector('[data-test="hint-sentence"]').lang = 'zh';
+      options.lang = 'fr';
+      for (const tile of options.children) tile.querySelector('span').lang = 'fr';
+    });
+    enter('Salut, Alex!', true);
+    await submitted(state, 'Bonjour Alex');
+  });
   await check('Yes, okay maps to a complete reply for Sì, va bene', async () => {
     const state = await start({
       type: 'translate', prompt: 'Sì, va bene.',

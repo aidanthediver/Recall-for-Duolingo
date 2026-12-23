@@ -1020,6 +1020,130 @@
     return forms.slice(1).includes(lower(phrase, code)) ? { yes: true, phrase } : null;
   }
 
+  const greetingForms = Object.freeze({
+    'zh-Hant': ['你好'],
+    ar: ['مرحبًا', 'مرحباً', 'مرحبا', 'أهلًا', 'أهلاً', 'أهلا'],
+    bn: ['হ্যালো'],
+    ca: ['hola'],
+    cs: ['ahoj', 'čau'],
+    cy: ['helo'],
+    da: ['hej', 'hejsa'],
+    de: ['hallo', 'hi'],
+    el: ['γεια σου', 'γεια'],
+    en: ['hello', 'hi'],
+    eo: ['saluton'],
+    es: ['hola'],
+    et: ['tere'],
+    fi: ['hei', 'moi'],
+    fr: ['bonjour', 'salut'],
+    ga: ['dia duit', 'dia dhuit'],
+    gd: ['halò'],
+    haw: ['aloha'],
+    he: ['שלום', 'היי'],
+    hi: ['नमस्ते', 'नमस्कार'],
+    hr: ['bok', 'zdravo'],
+    hu: ['helló', 'szia'],
+    id: ['halo', 'hai'],
+    is: ['halló', 'hæ'],
+    it: ['salve', 'ciao'],
+    ja: ['こんにちは'],
+    ko: ['안녕하세요'],
+    lt: ['labas'],
+    lv: ['sveiki'],
+    mi: ['kia ora'],
+    ms: ['helo', 'hai'],
+    nb: ['hei', 'hallo'],
+    nl: ['hallo', 'hoi'],
+    nn: ['hei', 'hallo'],
+    no: ['hei', 'hallo'],
+    pl: ['cześć'],
+    pt: ['olá', 'oi'],
+    ro: ['salut', 'bună'],
+    ru: ['привет'],
+    sk: ['ahoj', 'čau'],
+    sl: ['živjo', 'zdravo'],
+    sv: ['hej', 'hejsan'],
+    th: ['สวัสดี'],
+    tr: ['merhaba', 'selam'],
+    uk: ['привіт'],
+    vi: ['xin chào', 'chào'],
+    zh: ['你好']
+  });
+  for (const forms of Object.values(greetingForms)) Object.freeze(forms);
+
+  // Identify the whole opening, including multi-word greetings. Do not
+  // treat a prefix of a name, a quoted word, or a closing as a greeting.
+  function greeting(text, code) {
+    const forms = greetingForms[code];
+    if (!forms) return null;
+    const bare = text.replace(/^¡/, '');
+    const value = lower(bare, code);
+    let result = null;
+    for (const form of forms) {
+      if (!value.startsWith(form) || (result && form.length <= result.from.length)) continue;
+      const tail = bare.slice(form.length);
+      if (tail && !/^[ ,，、،.!！。]/u.test(tail)) continue;
+      const rest = tail.replace(/^[ ,，、،.!！。]+/u, '');
+      result = { from: bare.slice(0, form.length), rest };
+    }
+    return result;
+  }
+
+  function equivalentGreeting(prompt, draft, labels, source, target, settings) {
+    const code = replyProfile(target);
+    const answer = greeting(draft, code);
+    if (!answer) return null;
+    const question = normalise(prompt);
+    let origin = replyProfile(source);
+    if (!source) {
+      const possible = Object.keys(greetingForms).filter(tag => greeting(question, tag));
+      if (possible.length !== 1) return null;
+      [origin] = possible;
+    }
+    const cue = greeting(question, origin);
+    if (!cue || origin === code || !!cue.rest !== !!answer.rest) return null;
+
+    const { from, rest } = answer;
+    const literal = lower(from, code);
+    const forms = greetingForms[code];
+    const openings = new Set(labels.map(label => {
+      const first = greeting(normalise(label), code);
+      return first && lower(first.from, code);
+    }));
+    const options = forms.filter(form => openings.has(form) || (form.includes(' ') && exactBank(form, labels, target)));
+    if (!options.length || exactBank(draft, labels, target)) return null;
+    const candidates = options.includes(literal) ? [literal] : options;
+
+    // A different greeting must never rewrite the question. Require one
+    // complete tile sequence. An omitted optional "any" is confined to
+    // an English availability question with a recognised plural.
+    const any = code === 'en' && settings.grammar !== false &&
+      /^are there (?:any )?([a-z]+)[?!.]*$/i.exec(rest);
+    const alternate = any && plurals.has(any[1].toLowerCase()) && /^are there any /i.test(rest) &&
+      'are there ' + any[1];
+    const checks = { contractions: settings.contractions, grammar: false, synonyms: false };
+    for (const body of alternate ? [rest, alternate] : [rest]) {
+      let result = null;
+      for (const to of candidates) {
+        const indices = matchBank(to + ' ' + body, labels, target, checks);
+        if (!indices) continue;
+        if (result) return null;
+        result = { indices, from, to };
+      }
+      if (result) return result;
+    }
+
+    // A question about location is not an availability question. Highlight
+    // the learner's own question word only when the noun phrase fits.
+    const location = code === 'en' && /^(where(?:'s|s)?)(?: is| are)? (?:the )?([a-z]+)[?!.]*$/i.exec(rest);
+    if (location && plurals.has(location[2].toLowerCase()) && candidates.some(form =>
+      ['', 'any '].some(prefix => exactBank(form + ' are there ' + prefix + location[2], labels, target)))) {
+      return { review: location[1] };
+    }
+    // Exclude a supported opening from the ordinary word-level hint.
+    return candidates.includes(literal) ? null : { review: reviewWord(rest, labels, target, true) };
+  }
+
   function equivalentReply(prompt, draft, labels, source, target, settings) {
     const to = replyProfile(target);
     const answer = readReply(draft, to);
@@ -1055,6 +1179,8 @@
     const text = normalise(draft);
     const reply = equivalentReply(prompt, text, labels, source, target, settings);
     if (reply) return reply;
+    const opening = equivalentGreeting(prompt, text, labels, source, target, settings);
+    if (opening) return opening;
     if (languageKey(target) !== 'en' || (source && languageKey(source) !== 'it')) return null;
     const garment = garmentMatch(prompt, draft, labels);
     if (garment) return garment;
@@ -1234,7 +1360,7 @@
 
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
-    languageKey, wordReader, reviewWord, wordSense, agreementForms, draftTiles,
+    languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, draftTiles,
     literalBank: exactBank, literalChoice: exactChoice
   });
   globalThis.RecallMatch = api;

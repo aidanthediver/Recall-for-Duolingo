@@ -660,6 +660,77 @@ test('a typo must be unique, leave all other words intact, and preserve accents'
   }
 });
 
+test('opening greetings preserve the question and isolate an unrelated mistake', () => {
+  const prompt = 'Salve, ci sono scarpe?';
+  const labels = ['shoes', 'Hello', 'there', 'are'];
+  for (const source of ['it-IT', '']) {
+    const match = (draft, bank = labels, settings) => wordSense(prompt, draft, bank, 'en-GB', source, settings);
+    assert.deepEqual(match('Hi, are there shoes?'), { indices: [1, 3, 2, 0], from: 'Hi', to: 'hello' });
+    assert.deepEqual(match('hi are there any shoes')?.indices, [1, 3, 2, 0]);
+    assert.deepEqual(match('Hello, are there any shoes?')?.indices, [1, 3, 2, 0]);
+    assert.deepEqual(match('Hi, are there any shoes?', [...labels, 'any'])?.indices, [1, 3, 2, 4, 0]);
+    assert.deepEqual(match('Hi, where’s the shoes?'), { review: "where's" });
+    assert.deepEqual(match('Hi, where are the shoes?'), { review: 'where' });
+    assert.deepEqual(match('Hi, are there boots?'), { review: 'boots' });
+    assert.equal(match('Hi, are there no shoes?')?.indices, undefined);
+    assert.equal(match('Hi, are there any shoes?', labels, { grammar: false })?.indices, undefined);
+    assert.equal(match('Hi, are there shoes?', labels, { synonyms: false }), null);
+    assert.equal(match('Hi, are there shoes?', [...labels, 'hi']), null);
+    assert.equal(match('Hi'), null);
+    assert.equal(match('Hiromi, are there shoes?'), null);
+    assert.equal(match('Goodbye, are there shoes?'), null);
+  }
+  assert.deepEqual(wordSense('Salve!', 'Hello!', ['Hi'], 'en', 'it')?.indices, [0]);
+  assert.equal(wordSense('Buonasera!', 'Hi', ['Hello'], 'en', 'it'), null);
+  assert.equal(wordSense('Salve!', 'Hi', ['Hello'], 'en', 'es'), null);
+  assert.equal(wordSense('Salve!', 'Hi', ['Hello'], 'en', 'en'), null);
+  assert.equal(wordSense('Salve!', 'Hi', ['Hello'], 'en', 'invalid tag'), null);
+  assert.equal(wordSense('Do you say hi?', 'Hi', ['Hello'], 'en', 'it'), null);
+});
+
+test('greeting profiles recognise openings in every direction and preserve the remainder', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const { greetingForms } = require('../extension/matcher.js');
+  assert.deepEqual(Object.keys(greetingForms).sort(), [...languages].sort());
+  const checked = new Set();
+  for (const source of languages) {
+    for (const target of languages) {
+      if (source === target) continue;
+      const pair = direction(source, target);
+      const cue = greetingForms[source][0];
+      const forms = greetingForms[target];
+      const fit = (question, text) => wordSense(question, text, ['Alex', forms[0]], pair.target.tag, pair.source.tag);
+      const draft = forms.at(-1) + ', Alex!';
+      const prompt = cue + ', Alex!';
+      if (forms.length > 1) {
+        assert.deepEqual(fit(prompt, draft)?.indices, [1, 0], pair.key);
+        assert.equal(fit('Alex!', draft), null, pair.key);
+      } else {
+        // A profile with one opening has no evidence for inventing a second.
+        assert.deepEqual(matchBank(draft, ['Alex', forms[0]], pair.target.tag), [1, 0], pair.key);
+        assert.equal(fit(prompt, 'xyz, Alex!'), null, pair.key);
+      }
+      assert.equal(fit(prompt, forms.at(-1) + ', Max!')?.indices, undefined, pair.key);
+      checked.add(pair.key);
+    }
+  }
+  assert.equal(checked.size, 2162);
+});
+
+test('greetings handle scripts, punctuation, grouped tiles, and conflicting alternatives', () => {
+  for (const [prompt, draft, bank, target, source] of [
+    ['你好，Alex！', 'Hi, Alex!', ['Hello Alex'], 'en', 'zh-Hant'],
+    ['Hello, Alex!', 'Ciao, Alex!', ['Salve Alex'], 'it', 'en'],
+    ['Hola, Alex.', 'Dia dhuit, Alex!', ['Dia', 'duit', 'Alex'], 'ga', 'es'],
+    ['こんにちは、Alex！', 'Salut Alex', ['Bonjour', 'Alex'], 'fr', 'ja'],
+    ['Salut, Alex !', 'أهلا، Alex', ['مرحبا', 'Alex'], 'ar', 'fr'],
+    ['¡Hola, Alex!', 'Hallo, Alex!', ['Hoi', 'Alex'], 'nl', 'es']
+  ]) {
+    assert.deepEqual(wordSense(prompt, draft, bank, target, source)?.indices, bank.map((_, i) => i), prompt);
+  }
+  assert.equal(wordSense('Hello!', 'أهلا', ['مرحبا', 'مرحبًا'], 'ar', 'en'), null);
+});
+
 test('agreement replies use the source and target profiles in every named direction', () => {
   const { languages, direction } = require('../extension/hints.js');
   const { agreementForms } = require('../extension/matcher.js');
