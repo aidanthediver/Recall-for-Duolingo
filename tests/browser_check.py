@@ -387,10 +387,25 @@ def check_exercise_settings(request, session, evaluate, wait):
            'The hat is yellow', 'The hat is white.')
     size = ('Il cappello è grande.', ['the', 'hat', 'is', 'large'],
             'The hat is small', 'The hat is large.')
+    double = ('Il maglione è bianco.', ['the', 'sweater', 'is', 'white'],
+              'The t-shirt is black', 'The sweater is white.')
+    colour = (double[0], ['white', 'is', 'sweater', 'the'], 'The sweater is black', double[3])
     for badge, mode, sample in [('PREVIOUS MISTAKE', 'bank', sweater), ('NEW WORD', 'guided', sweater),
                                 ('PREVIOUS MISTAKE', 'bank', shirt), ('PREVIOUS MISTAKE', 'bank', hat),
+                                ('PREVIOUS MISTAKE', 'bank', double), ('PREVIOUS MISTAKE', 'bank', colour),
                                 ('NEW WORD', 'guided', size)]:
         evaluate(f"fixture.practice('{badge}', {json.dumps(sample)})")
+        if sample == colour:
+            # The open definition carries the answer language, while the
+            # sentence itself is still unambiguously Italian.
+            evaluate("""(() => {
+                const line = fixture.root.querySelector('[data-test="hint-sentence"]');
+                const token = fixture.make('span', 'hint-token', 'maglione');
+                const hint = fixture.make('span', 'hint-tooltip', 'sweater');
+                hint.lang = 'en';
+                token.append(hint);
+                line.replaceChildren('Il ', token, ' è bianco.');
+            })()""")
         for strict in (False, True):
             enabled = json.dumps(strict)
             evaluate(f"""chrome.storage.local.set(Object.fromEntries(Array.from(
@@ -398,6 +413,21 @@ def check_exercise_settings(request, session, evaluate, wait):
             wait(f"""fixture.host?.dataset.recall === '{mode}' &&
                 document.querySelector('#strict').checked === {enabled} &&
                 !document.querySelector('[role=switch]:not(#strict):not(:checked)')""")
+            if sample == colour and strict:
+                evaluate("""fixture.edit('The sweater is blaxx');
+                    fixture.ui.querySelector('textarea').focus()""")
+                press_enter()
+                wait('!!fixture.message || fixture.skips || fixture.picked')
+                if evaluate('fixture.skips || fixture.picked'):
+                    raise SystemExit('An uncertain spelling was penalised before the colour retry')
+                evaluate("""fixture.skip = document.querySelector('[data-test="player-skip"]');
+                    fixture.skip.disabled = true;
+                    fixture.edit(fixture.draft)""")
+                press_enter()
+                wait('!!fixture.message || fixture.skips || fixture.picked')
+                if evaluate('fixture.skips || fixture.picked') or 'Incorrect meaning' not in evaluate('fixture.message'):
+                    raise SystemExit('A disabled Skip hid a clear error or caused an unintended submission')
+                evaluate('fixture.skip.disabled = false')
             evaluate("""fixture.edit(fixture.draft);
                 fixture.field = fixture.ui.querySelector('textarea');
                 fixture.field.focus()""")
@@ -598,8 +628,18 @@ def check_exercise_settings(request, session, evaluate, wait):
     check(draft)
     if evaluate('fixture.checks') != [answer] or evaluate(changed):
         raise SystemExit('The approved Italian correction did not work independently of hints')
+    # A saved substitution must not turn a clear vocabulary mistake into
+    # a correct answer once the learner turns strict practice back on.
+    evaluate("chrome.storage.local.set({strict: true})")
+    wait("document.querySelector('#strict').checked")
+    lesson(prompt, answer, all_enabled=False)
+    evaluate(f"fixture.edit({json.dumps(draft)}); fixture.ui.querySelector('textarea').focus()")
+    press_enter()
+    wait('fixture.skips || fixture.checks.length || !!fixture.message')
+    if not evaluate('fixture.skips === 1 && !fixture.checks.length && !fixture.words.length') or evaluate(changed):
+        raise SystemExit('An earlier approved correction overrode strict vocabulary practice')
     evaluate(f'chrome.storage.local.set({json.dumps(preferences)})')
-    print('Approved and reused an Italian correction with hints paused')
+    print('Approved and reused an Italian correction with hints paused, then verified strict practice took precedence')
 
 
 def check_popup(request, folder, profile):
