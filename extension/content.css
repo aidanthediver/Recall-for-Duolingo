@@ -86,3 +86,46 @@ html:not([data-recall-off]) [data-test~="challenge"]
   justify-content: center;
   pointer-events: auto;
 }
+
+/* Keep Duolingo's character buttons in their original order, including the
+   case switch. A long keyboard scrolls vertically within the answer width. */
+[data-recall-accents] {
+  display: flex !important;
+  box-sizing: border-box !important;
+  flex-flow: row wrap !important;
+  align-content: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 4px !important;
+  width: min(100%, var(--recall-field-width)) !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  translate: var(--recall-row-x, 0px) 0;
+  padding: 0 0 4px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: calc(var(--recall-key-size) * 3 + 12px) !important;
+  overflow: hidden auto !important;
+  overscroll-behavior: contain;
+}
+@media (max-height: 640px) {
+  [data-recall-accents] { max-height: calc(var(--recall-key-size) * 2 + 8px) !important }
+}
+[data-recall-accents] > *,
+[data-recall-accents] :is(button, [role="button"]) {
+  box-sizing: border-box !important;
+  flex: none !important;
+  width: min(100%, var(--recall-key-size)) !important;
+  height: var(--recall-key-size) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 100% !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: calc(var(--recall-key-size) * .47) !important;
+  line-height: 1.15 !important;
+}
+[data-recall-accents] :is(button, [role="button"]):focus-visible {
+  outline: 2px solid #168baa !important;
+  outline-offset: -3px !important;
+}

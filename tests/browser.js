@@ -430,6 +430,94 @@
       assert(!state.root.querySelector('[data-recall-note]'), 'An article change produced a number warning');
     });
   }
+  function cycle(field, options = {}) {
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true, composed: true, cancelable: true, key: '`', ...options
+    });
+    field.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  await check('Accent cycling changes only the preceding letter and keeps the caret', async () => {
+    const state = await start(bank);
+    const field = edit('caffe nero');
+    field.setSelectionRange(5, 5);
+    for (const word of ['caffè', 'caffé', 'caffe']) {
+      assert(cycle(field) && field.value === word + ' nero', 'Missed a tap on the accent shortcut');
+      assert(field.selectionStart === 5 && field.selectionEnd === 5, 'Accent moved the caret');
+    }
+    edit('E');
+    assert(cycle(field) && field.value === 'È', 'Capital lost its accent');
+    assert(cycle(field, { repeat: true }) && field.value === 'È', 'Holding the shortcut cycled twice');
+    for (const options of [{ isComposing: true }, { altKey: true }, { metaKey: true }, { ctrlKey: true },
+      { shiftKey: true }, { key: 'Dead' }, { key: 'Tab' }]) {
+      assert(!cycle(field, options) && field.value === 'È', 'Intercepted composition or another shortcut');
+    }
+    edit('e\u0300');
+    field.setSelectionRange(1, 1);
+    assert(!cycle(field), 'Split a combining mark');
+    field.setSelectionRange(2, 2);
+    assert(cycle(field) && field.value === 'é' && field.selectionStart === 1, 'Did not replace a complete letter');
+    field.select();
+    assert(!cycle(field), 'Replaced a selection');
+    assert(!state.picks.length && !state.submissions.length, 'An accent selected or submitted a tile');
+  });
+  await check('A wide range of accents wraps inside a narrow Recall answer', async () => {
+    const state = await start(bank, ({ options }) => {
+      for (const tile of options.children) tile.querySelector('span').lang = 'zh-Latn';
+    });
+    ui().host.style.setProperty('width', '142px', 'important');
+    await frame();
+    const field = edit('u');
+    const keys = ui().querySelector('#accents');
+    const box = field.getBoundingClientRect();
+    assert(cycle(field) && field.value === 'ū', 'Lost the Pinyin script tag');
+    assert(keys.scrollWidth <= keys.clientWidth && keys.scrollHeight > keys.clientHeight &&
+      keys.clientHeight <= 114, 'The accent grid exceeded the available space');
+    for (const button of keys.children) {
+      const rect = button.getBoundingClientRect();
+      assert(rect.left >= box.left && rect.right <= box.right, 'An accent extended past the field');
+    }
+    const last = keys.lastElementChild;
+    last.focus();
+    last.click();
+    assert(keys.scrollTop > 0 && field.value === 'ūǜ' && !state.picks.length, 'The last accent was unreachable');
+  });
+  await check('Native accent buttons supply an untagged layout and respect a change of target', async () => {
+    const { input, root, next } = render(keyboard);
+    input.placeholder = '';
+    root.querySelector('h1').textContent = 'Translate';
+    const row = make('div');
+    for (const key of '↑ÀÁÈÉ') {
+      const wrapper = make('span');
+      wrapper.append(make('button', '', key));
+      row.append(wrapper);
+    }
+    root.append(row);
+    input.value = 'e';
+    input.focus();
+    await frame();
+    assert(row.hasAttribute('data-recall-accents') && cycle(input) && input.value === 'è' && !next.disabled,
+      'Native edit or input event missing');
+    row.replaceChildren(make('button', '', 'क़'), make('button', '', 'ड़'));
+    input.value = 'क';
+    await frame();
+    assert(cycle(input) && input.value === 'क़', 'A letter with a combining mark was not recognised');
+    input.readOnly = true;
+    await frame();
+    assert(row.hasAttribute('data-recall-accents') && !cycle(input), 'Locking the field changed the keyboard');
+    input.readOnly = false;
+    input.value = 'e';
+    input.lang = 'en-GB';
+    await frame();
+    assert(!row.hasAttribute('data-recall-accents') && !cycle(input), 'An English answer kept the previous keys');
+    input.lang = 'es-MX';
+    input.value = 'n';
+    row.remove();
+    await frame();
+    assert(cycle(input) && input.value === 'ñ', 'An explicit answer language required visible buttons');
+    input.readOnly = true;
+    assert(!cycle(input) && input.value === 'ñ', 'An accent changed a read-only field');
+  });
   await check('Accent shortcuts follow the answer language and preserve a draft', async () => {
     const state = await start(bank);
     const keys = () => ui().querySelector('#accents');
@@ -444,6 +532,7 @@
     for (const tile of state.options.children) tile.querySelector('span').lang = 'en-GB';
     await frame();
     assert(keys().hidden && !keys().childElementCount, 'Unrelated shortcuts remained visible');
+    assert(!cycle(edit('e')), 'An English answer intercepted the shortcut');
     assert(!state.picks.length && !state.submissions.length, 'Changing language submitted an answer');
   });
   for (const [heading, prompt, lang, answer, other] of [

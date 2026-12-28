@@ -21,18 +21,9 @@
   const FEEDBACK = '[data-test~="blame"],[data-test*="blame-correct"],[data-test*="blame-incorrect"],[data-test="player-feedback"]';
   const DISABLED = ':disabled,[disabled],[aria-disabled="true"],[inert]';
   const PICKED = '[aria-checked="true"],[aria-selected="true"],[aria-pressed="true"]';
-  // A fixed layout per language avoids giving away the hidden words.
-  const keyboards = new Map(Object.entries({
-    it: 'àèéìòù', es: 'áéíóúüñ¿¡', fr: 'àâæçéèêëîïôœùûüÿ', de: 'äöüß',
-    pt: 'áàâãçéêíóôõú', ca: 'àçèéíïòóúü·', ro: 'ăâîșț', tr: 'çğıiöşü',
-    nl: 'áéèëïöü', sv: 'åäö', fi: 'äöå', no: 'æøå', nb: 'æøå', nn: 'æøå', da: 'æøå',
-    is: 'áéíóúýðþæö', ga: 'áéíóú', cy: 'âêîôûŵŷ', gd: 'àèìòù', pl: 'ąćęłńóśźż',
-    cs: 'áčďéěíňóřšťúůýž', sk: 'áäčďéíĺľňóôŕšťúýž', hu: 'áéíóöőúüű', hr: 'čćđšž',
-    sl: 'čšž', et: 'äöõüšž', lt: 'ąčęėįšųūž', lv: 'āčēģīķļņšūž', eo: 'ĉĝĥĵŝŭ',
-    el: 'άέήίόύώϊϋΐΰ', vi: 'ăâđêôơư', haw: 'āēīōūʻ', mi: 'āēīōū'
-  }));
   const defaults = {
     enabled: true, native: true, syncDrafts: true, accents: true, learning: false, strict: false, edits: [],
+    accentKey: '`', accentSize: 32,
     translations: true, guided: true, choices: true, hints: true,
     contractions: true, typos: true, grammar: true, synonyms: true,
     personalised: false, hintModel: [], hintGeneration: '', hintEpoch: ''
@@ -200,13 +191,131 @@
       entry.carried = selected.map(el => label(el, 0, true));
       entry.previous = last?.draft;
       entry.draft = last?.draft != null && sameWords(entry.carried, last.carried) ?
-        last.draft : tileText(selected, answerLanguage(root, bank, selected));
+        last.draft : tileText(selected, answerLanguage(root, bank, selected).lang);
     }
     startTransfer(entry, root, toBank);
   }
 
+  const textField = 'textarea,input[type="text"],input:not([type])';
   function editable(field) {
-    return field.matches('textarea,input[type="text"],input:not([type])') && !field.readOnly && !disabled(field);
+    return field.matches(textField) && !field.readOnly && !disabled(field);
+  }
+
+  const accentKeys = new Set(['`', '\\', '[', ']', ';', '/', '=', 'F2']);
+  let nativeKeys = null;
+
+  function sizeKeys(row) {
+    const size = [28, 32, 36, 40, 44, 48].includes(settings.accentSize) ? settings.accentSize : defaults.accentSize;
+    row.style.setProperty('--recall-key-size', size + 'px');
+  }
+
+  // Only resize a row made entirely of character buttons and an optional
+  // leading case switch. Keep the site's own controls and click handlers.
+  function characterRow(root, field) {
+    const selector = 'button,[role="button"]';
+    const after = el => field.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const key = all(root, selector).find(el => after(el) && !el.closest(ANSWER + ',' + SENTENCE + ',' + HEADER) &&
+      /^(?![a-z]$)\p{L}\p{M}*$/u.test(clean(el.textContent).toLowerCase()) && visible(el));
+    if (!key) return null;
+    // Some versions wrap each key in a separate element.
+    let row = key.parentElement;
+    if (row.childElementCount === 1 && row.parentElement !== root &&
+        !row.parentElement.contains(field)) row = row.parentElement;
+    if (row === root || row.contains(field) || row.childElementCount > 100) return null;
+    const letters = [];
+    for (const item of row.children) {
+      const buttons = item.matches(selector) ? [item] : all(item, selector);
+      if (buttons.length !== 1 || clean(item.textContent) !== clean(buttons[0].textContent)) return null;
+      const letter = clean(item.textContent).normalize('NFC');
+      if (item === row.firstElementChild && /^(?:[↑↓⇧⇩]|[Aa][aA])?$/u.test(letter)) continue;
+      if (!/^(?:\p{L}\p{M}*|[¡¿·ʻ])$/u.test(letter)) return null;
+      letters.push(letter);
+    }
+    return { row, extra: letters.join('') };
+  }
+
+  function fitNativeRow() {
+    if (!nativeKeys?.row) return;
+    const { field, row } = nativeKeys;
+    const box = field.getBoundingClientRect();
+    const width = box.width + 'px';
+    if (row.style.getPropertyValue('--recall-field-width') !== width) {
+      row.style.setProperty('--recall-field-width', width);
+    }
+    // Some fields are centred within a wider lesson column.
+    const delta = box.left - row.getBoundingClientRect().left;
+    if (Math.abs(delta) > 0.01) {
+      const previous = parseFloat(row.style.getPropertyValue('--recall-row-x')) || 0;
+      row.style.setProperty('--recall-row-x', previous + delta + 'px');
+    }
+  }
+
+  function syncNativeKeys(root) {
+    // Keep a visible row the same size when grading locks the field.
+    const fields = root && settingsReady ? all(root, textField).filter(visible) : [];
+    const field = fields.length === 1 && !keepChoices(root) &&
+      !fields[0].closest('[role="dialog"],[role="search"]') ? fields[0] : null;
+    // Never take the language of the prompt, page, or a hover definition.
+    const tag = field && field.lang.replaceAll('_', '-');
+    const lang = field && ((RecallMatch.languageKey(tag) && tag) ||
+      headingLanguage(clean(root.querySelector(HEADER)?.textContent || '')) ||
+      headingLanguage(clean(field.placeholder).replace(/^type in /i, 'Write this in ')));
+    const { row, extra } = (field && RecallMatch.languageKey(lang) !== 'en' && characterRow(root, field)) || {};
+    if (nativeKeys && nativeKeys.field === field && nativeKeys.row === row) {
+      Object.assign(nativeKeys, { lang, extra });
+      if (row && nativeKeys.size !== settings.accentSize) {
+        sizeKeys(row);
+        nativeKeys.size = settings.accentSize;
+        fitNativeRow();
+      }
+      return;
+    }
+    if (nativeKeys?.row) {
+      nativeKeys.observer?.disconnect();
+      nativeKeys.row.removeAttribute('data-recall-accents');
+      nativeKeys.row.style.removeProperty('--recall-field-width');
+      nativeKeys.row.style.removeProperty('--recall-row-x');
+      nativeKeys.row.style.removeProperty('--recall-key-size');
+    }
+    nativeKeys = field ? { field, lang, row, extra, size: settings.accentSize } : null;
+    if (!row) return;
+    sizeKeys(row);
+    row.setAttribute('data-recall-accents', '');
+    fitNativeRow();
+    if (typeof ResizeObserver !== 'undefined') {
+      nativeKeys.observer = new ResizeObserver(fitNativeRow);
+      nativeKeys.observer.observe(field, { box: 'border-box' });
+      nativeKeys.observer.observe(row.parentElement);
+    }
+  }
+
+  // Only a deliberate key press immediately after an eligible letter can
+  // change an answer. Never handle a dead key, shortcut chord or IME edit.
+  function cycleAccent(event, s) {
+    if (event.type !== 'keydown' || event.key !== settings.accentKey || !accentKeys.has(event.key) ||
+        !event.cancelable || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+    const own = s && event.composedPath().includes(s.host) && s.shadow.activeElement === s.input;
+    const field = own ? s.input : nativeKeys?.field;
+    if (!field || !editable(field) || field.selectionStart !== field.selectionEnd ||
+        (own ? s.busy || s.graded || !isCurrent(s) : event.target !== field || document.activeElement !== field ||
+          !visible(field) || feedback() || all(document, '[aria-modal="true"]').some(visible))) return false;
+    const end = field.selectionStart;
+    const text = field.value;
+    if (!end || /^\p{M}/u.test(text.slice(end, end + 2))) return false;
+    const letter = text.slice(Math.max(0, end - 16), end).match(/\p{L}\p{M}*$/u)?.[0];
+    if (!letter) return false;
+    const next = own ? RecallAccents.next(letter, s.accentLang) : RecallAccents.next(letter, nativeKeys.lang, nativeKeys.extra);
+    if (!next || (field.maxLength >= 0 && text.length + next.length - letter.length > field.maxLength)) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) {
+      field.setRangeText(next, end - letter.length, end, 'end');
+      field.dispatchEvent(new InputEvent('input', {
+        bubbles: true, composed: !own, inputType: 'insertReplacementText', data: next
+      }));
+    }
+    return true;
   }
 
   function canTransfer(root) {
@@ -278,7 +387,7 @@
         entry.transfer = null;
         return;
       }
-      const lang = answerLanguage(root, bank, selected);
+      const { lang } = answerLanguage(root, bank, selected);
       const labels = pool.map(el => label(el, 0, true, true));
       if (labels.some(word => !word || word.length > 500) || labels.join(' ').length > 2500) return;
       task.goal = entry.unchanged && entry.carried ? entry.carried :
@@ -475,7 +584,7 @@
       if (!target) continue;
       if (!names.has(locale)) {
         const display = new Intl.DisplayNames(locale, { type: 'language', fallback: 'none' });
-        const codes = new Set([...RecallHints.languages, ...Object.keys(RecallVocabulary), ...keyboards.keys(), 'nb']);
+        const codes = new Set([...RecallHints.languages, ...Object.keys(RecallVocabulary)]);
         const table = new Map();
         for (const code of codes) {
           const name = display.of(code);
@@ -492,15 +601,28 @@
   // may be unlabelled. Use the whole set of answers for keyboard layout.
   function answerLanguage(root, bank, items) {
     const tags = new Set();
+    const scripts = new Set();
     const groups = bank ? [bank, ...items.filter(item => !bank.contains(item))] : items;
     for (const group of groups) {
       for (const node of [group, ...all(group, '[lang]')]) {
         const tag = node.getAttribute('lang')?.trim().replaceAll('_', '-');
-        if (tag) tags.add(RecallMatch.languageKey(tag));
+        if (!tag) continue;
+        const key = RecallMatch.languageKey(tag);
+        tags.add(key);
+        if (key && /^[a-z]{2,3}-[a-z]{4}(?:-|$)/i.test(tag)) {
+          const locale = new Intl.Locale(tag);
+          scripts.add(locale.language + '-' + locale.script);
+        }
       }
     }
-    if (tags.size === 1 && !tags.has('')) return [...tags][0];
-    return headingLanguage(clean(root.querySelector(HEADER)?.textContent || ''));
+    // Keep script-specific keyboards such as Pinyin separate from the
+    // existing language identifiers used for matching and grading.
+    if (tags.size === 1 && !tags.has('')) {
+      const [lang] = tags;
+      return { lang, accentLang: scripts.size > 1 ? '' : [...scripts][0] || lang };
+    }
+    const lang = headingLanguage(clean(root.querySelector(HEADER)?.textContent || ''));
+    return { lang, accentLang: lang };
   }
 
   // Use the explicit target in either direction. A recognised instruction
@@ -520,9 +642,9 @@
     if (labels.some(item => !item || item.length > 500)) return null;
     // Do not convert sound-only cards whose only text is a shortcut.
     if (!bank && (labels.every((v, i) => v === String(i + 1)) || new Set(labels).size !== labels.length)) return null;
-    const lang = answerLanguage(root, bank, items);
+    const { lang, accentLang } = answerLanguage(root, bank, items);
     const prompt = promptKey(root);
-    return { root, bank, items, labels, lang, prompt, guided,
+    return { root, bank, items, labels, lang, accentLang, prompt, guided,
       key: JSON.stringify([prompt, !!bank, labels]) };
   }
 
@@ -900,11 +1022,11 @@
     }
     const items = labels.map(word => groups.get(word)?.shift());
     if (items.some(el => !el)) return null;
-    const lang = answerLanguage(root, bank, items);
+    const { lang, accentLang } = answerLanguage(root, bank, items);
     const carried = selected.map(el => label(el, 0, true));
     const wording = tileText(selected, lang);
     if (wording.length > 1500) return null;
-    return { root, prompt, key, labels, lang, guided, action, bank, items, carried, wording };
+    return { root, prompt, key, labels, lang, accentLang, guided, action, bank, items, carried, wording };
   }
 
   function reveal(s, { allowReturn = false, fromKeyboard = false } = {}) {
@@ -1173,7 +1295,7 @@
     input.spellcheck = false;
     input.maxLength = 1500;
     input.dir = 'auto';
-    input.lang = d.lang;
+    input.lang = d.accentLang || d.lang;
     const actions = node('div');
     actions.className = 'actions';
     const show = node('button', d.guided ? 'Use tiles only' : d.bank ? 'Use word bank' : 'Show choices');
@@ -1192,15 +1314,18 @@
     message.setAttribute('role', 'status');
     const accents = node('div');
     accents.id = 'accents';
+    accents.setAttribute('role', 'group');
+    accents.setAttribute('aria-label', 'Accented letters');
+    sizeKeys(accents);
     const language = d.lang.toLowerCase().split(/[-_]/)[0];
-    for (const letter of keyboards.get(language) || '') {
+    for (const letter of RecallAccents.letters(d.accentLang)) {
       const key = node('button', letter);
       key.type = 'button';
       key.title = 'Insert ' + letter + ' (Shift for capitals)';
       key.addEventListener('mousedown', event => event.preventDefault());
       key.addEventListener('click', event => {
         if (s.busy) return;
-        const capital = letter === 'ß' ? 'ẞ' : letter.toLocaleUpperCase(language);
+        const capital = letter === 'ß' ? 'ẞ' : language === 'tr' ? letter.toLocaleUpperCase('tr') : letter.toUpperCase();
         input.setRangeText(event.shiftKey ? capital : letter, input.selectionStart, input.selectionEnd, 'end');
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
@@ -1771,6 +1896,7 @@
     document.documentElement?.toggleAttribute('data-recall-off', !settings.enabled);
     if (manualMode && (!settings.enabled || feedback())) manualMode = null;
     if (!settings.enabled) {
+      syncNativeKeys(null);
       pattern = null;
       reviewAnswer(null);
       unmount();
@@ -1794,6 +1920,7 @@
       for (const el of all(incoming, INCOMING)) el.setAttribute('data-recall-inspected', '');
     }
     const root = shown.length === 1 ? shown[0] : null;
+    syncNativeKeys(root);
     if (root && settingsReady && settings.translations && !feedback()) sampleControls(root);
     reviewPattern(root);
     reviewAnswer(root);
@@ -1859,7 +1986,7 @@
         !current.host.isConnected) {
       const button = document.querySelector(NEXT);
       const live = current.carried ? selectionDescriptor(current, button) : disabled(button) && descriptor(root);
-      if (live && live.key === current.key && live.lang === current.lang && !live.guided &&
+      if (live && live.key === current.key && live.lang === current.lang && live.accentLang === current.accentLang && !live.guided &&
           sameWords(live.carried, current.carried)) {
         placeEditor(current);
         if (document.activeElement === document.body && !document.querySelector('[aria-modal="true"]')) {
@@ -1951,7 +2078,7 @@
       document.querySelector('[data-test="player-toggle-keyboard"]');
     const lateKeyboard = !manual && toggle && visible(toggle) && !disabled(toggle) &&
       nativeAttempt?.root !== root && !current?.input.value;
-    if (current && !lateKeyboard && current.key === d.key && current.lang === d.lang &&
+    if (current && !lateKeyboard && current.key === d.key && current.lang === d.lang && current.accentLang === d.accentLang &&
         current.guided === d.guided && (d.bank || current.items.every((el, i) => el === d.items[i]))) {
       if (current.next !== next) {
         current.next.removeAttribute('data-recall-footer');
@@ -2019,7 +2146,7 @@
   // without cancelling ordinary typing, IME composition, or Tab navigation.
   function handleKey(event) {
     const s = current;
-    if (!settings.enabled || ((!s || s.graded) && !enterHeld)) return;
+    if (!settings.enabled || cycleAccent(event, s) || ((!s || s.graded) && !enterHeld)) return;
     const inside = s && (event.composedPath().includes(s.host) || (s.dock && event.composedPath().includes(s.dock)));
     const enter = event.key === 'Enter';
     // With a manual selection, the hidden site button is enabled. A page
@@ -2074,8 +2201,11 @@
     '.actions,#accents:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap}',
     '.actions{justify-content:space-between;gap:10px}',
     ':host([data-recall-graded]) :is(.actions,#accents){visibility:hidden}',
-    '#accents:not([hidden]){min-width:0;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding:7px 0 3px}',
-    '#accents button{flex:none;width:32px;min-height:32px;padding:0;font-size:15px;text-transform:uppercase;color:var(--muted);border:2px solid var(--edge);border-bottom-width:4px}',
+    '#accents:not([hidden]){min-width:0;width:100%;gap:4px;overflow:auto;overscroll-behavior:contain;',
+    'max-height:calc(var(--recall-key-size)*3 + 18px);padding:7px 0 3px}',
+    '@media(max-height:640px){#accents:not([hidden]){max-height:calc(var(--recall-key-size)*2 + 14px)}}',
+    '#accents button{flex:none;width:min(100%,var(--recall-key-size));min-height:var(--recall-key-size);padding:0;',
+    'font-size:calc(var(--recall-key-size)*.47);color:var(--muted);border:2px solid var(--edge);border-bottom-width:4px}',
     '#accents button:focus-visible{outline-offset:-3px}',
     // Reserve the feedback line even when empty, so retrying never moves the tiles.
     '#message{min-width:0;height:20px;overflow:auto;font-size:15px;line-height:20px;font-weight:600}',
@@ -2118,7 +2248,7 @@
       childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ['data-test', 'disabled', 'aria-disabled', 'aria-checked', 'hidden',
         'aria-pressed', 'aria-selected', 'aria-label', 'inert', 'role', 'lang', 'class', 'style',
-        'aria-describedby', 'aria-controls', 'aria-details', 'aria-hidden']
+        'aria-describedby', 'aria-controls', 'aria-details', 'aria-hidden', 'placeholder', 'readonly']
     });
     // An off-screen question may become visible through CSS alone.
     window.addEventListener('animationstart', event => {
@@ -2136,7 +2266,10 @@
     window.addEventListener('click', onGuidedTile, true);
     window.addEventListener('pageshow', () => { manualMode = null; schedule(); });
     window.addEventListener('popstate', () => { manualMode = null; schedule(); });
-    window.addEventListener('resize', schedule);
+    window.addEventListener('resize', () => {
+      fitNativeRow();
+      schedule();
+    });
     document.fonts?.addEventListener('loadingdone', schedule);
     schedule();
   }
@@ -2151,7 +2284,8 @@
         pendingKeys.delete(key);
         settings[key] = changes[key].newValue ?? defaults[key];
       }
-      if (current) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
+      if (current && changes.accentSize) sizeKeys(current.accents);
+      if (current && changes.accents) current.accents.hidden = !settings.accents || !current.accents.childElementCount;
       if (changes.hints || changes.personalised || changes.hintGeneration || changes.enabled || changes.synonyms) {
         consent++;
         pattern = null;
