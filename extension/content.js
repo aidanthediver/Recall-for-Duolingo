@@ -1472,7 +1472,11 @@
     const [line] = lines;
     // Never borrow the page's interface language or guess across conflicting
     // language tags. Use the actual prompt and the current answer bank.
-    const tags = el => [el, ...all(el, '[lang]')].map(item => item.getAttribute('lang')).filter(Boolean);
+    // A translation inside an open hint can carry its own answer-language
+    // tag. It is neither part of the prompt nor a conflicting source.
+    const tags = el => [el, ...all(el, '[lang]')]
+      .filter(item => typeof RecallDefinitions === 'undefined' || !RecallDefinitions.inPanel(item))
+      .map(item => item.getAttribute('lang')?.trim().replaceAll('_', '-')).filter(Boolean);
     const source = new Set(tags(line).map(RecallMatch.languageKey));
     const target = new Set([s.lang, ...tags(s.bank)].map(RecallMatch.languageKey));
     const heading = headingLanguage(clean(s.root.querySelector(HEADER)?.textContent || ''));
@@ -1492,7 +1496,7 @@
   // to the learner. An absent button is handled separately.
   function skipMistake(s, buttons) {
     const [skip] = buttons;
-    if (buttons.length !== 1 || !skip.matches('button[data-test="player-skip"]') ||
+    if (buttons.length !== 1 || !skip.matches('button[data-test="player-skip"],[role="button"][data-test="player-skip"]') ||
         !visible(skip) || disabled(skip) || skip.closest('[inert],[aria-hidden="true"]') ||
         !skipLabel(skip.textContent) || (skip.hasAttribute('aria-label') && !skipLabel(skip.getAttribute('aria-label'))) ||
         (skip.getAttribute('role') || 'button') !== 'button' || !isCurrent(s) || selectedTiles(s.root).length ||
@@ -1573,6 +1577,8 @@
           // Only pre-existing English fragments can work without a source tag.
           const target = direction?.target || (s.lang === 'en' && matchLang === 'en' && 'en');
           if (target) learned = RecallLearn.suggest(draft, s.labels, target, settings.edits, direction);
+          // A remembered edit must not hide a clear error in strict practice.
+          if (learned && vocabularyMistake(s, draft)) learned = null;
         }
         const wording = grammar || learned;
         if (wording && !(grammar && learned && clean(grammar).toLowerCase() !== clean(learned).toLowerCase())) {
@@ -1641,7 +1647,7 @@
       const buttons = all(document, '[data-test="player-skip"],button,[role="button"]').filter(el =>
         el.matches('[data-test="player-skip"]') || skipLabel(el.getAttribute('aria-label') || el.textContent));
       if (buttons.length) {
-        if (skipMistake(s, buttons)) return;
+        if (skipMistake(s, buttons.filter(visible))) return;
       } else if (mistake.index !== null) {
         // Preserve the mistake for Duolingo to grade. Never repair the
         // meaning, learn the deliberate miss, or dismiss the feedback.
@@ -1650,6 +1656,15 @@
       }
     }
     if (!indices) {
+      if (mistake) {
+        // An unfamiliar or disabled Skip control must stay under the
+        // learner's control. Distinguish this from an uncertain spelling.
+        forgetAttempt();
+        s.input.setAttribute('aria-invalid', 'true');
+        s.message.textContent = 'Incorrect meaning. Use the lesson controls to continue.';
+        s.input.focus({ preventScroll: true });
+        return;
+      }
       if (s.bank) rememberAttempt(s, draft);
       if (!supported && !sense?.from) rememberRevision(s, context, draft);
       const revision = model && !supported && !sense?.from && RecallAdaptive.review(model, context, draft, s.labels);

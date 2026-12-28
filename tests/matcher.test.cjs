@@ -1409,6 +1409,48 @@ test('colour checks follow the direction, inflection, and grouping of the tiles'
   ]) assert.equal(wrongMeaning(prompt, 'Der Hut ist rot', ['Der Hut', 'ist', 'weiß'], 'de', source), false);
 });
 
+test('strict practice recognises both a wrong garment and a wrong colour', () => {
+  const prompt = 'Il maglione è bianco.';
+  const bank = ['The', 'sweater', 'is', 'white'];
+  for (const source of ['it-IT', '']) {
+    for (const noun of ['T-shirt', 't‑shirt', 't shirt', 'tshirt', 'sweater']) {
+      const draft = 'The ' + noun + ' is black';
+      assert.equal(mistakeTile(prompt, draft, bank, 'en', source), 0, draft);
+      assert.equal(wordSense(prompt, draft, bank, 'en', source), null);
+      assert.equal(matchBank(draft, bank, 'en'), null);
+    }
+    const draft = 'The T-shirt is black';
+    for (const extra of ['black', 'T-shirt']) {
+      assert.equal(wrongMeaning(prompt, draft, [...bank, extra], 'en', source), true);
+    }
+    for (const labels of [bank.slice(1), bank.slice(0, -1), ['The', 'is', 'white'], [...bank, 'T-shirt', 'black']]) {
+      assert.equal(wrongMeaning(prompt, draft, labels, 'en', source), false);
+    }
+    for (const answer of ['The T-shrit is black', 'The T-shirt is whiet', 'The T-shirt is not black',
+      'The T-shirt is black or red', 'The sweater is white', 'The T-shirt is black?', 'Two T-shirts are black']) {
+      assert.equal(wrongMeaning(prompt, answer, bank, 'en', source), false, answer);
+    }
+    assert.equal(wrongMeaning('Il maglione non è bianco.', draft, bank, 'en', source), false);
+  }
+});
+
+test('paired contrasts follow the noun and descriptor across languages and word orders', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['fr', 'en', 'Le chat est petit.', 'The dog is big', ['The cat', 'is', 'small']],
+    ['en', 'es', 'The white cat', 'El perro negro', ['el', 'gato', 'blanco']],
+    ['de', 'en', 'Das Buch ist weiß.', 'The chair is black', ['The', 'book is white']],
+    ['it', 'en', 'La maglietta è bianca.', 'The sweater is black', ['The', 'T-shirt', 'is', 'white']],
+    ['it', 'en', 'La maglietta è bianca.', 'The T-shirt is black', ['The', 'T-shirt', 'is', 'white']],
+    ['zh', 'en', '毛衣是白色。', 'The T-shirt is black', ['the', 'sweater', 'is', 'white']],
+    ['en', 'zh', 'The sweater is white.', '连衣裙是黑色', ['毛衣', '是', '白色']]
+  ]) assert.equal(wrongMeaning(prompt, draft, bank, target, source), true, prompt);
+  for (const [prompt, draft, bank] of [
+    ['The white pear', 'La perra negra', ['la', 'pera', 'blanca']],
+    ['The white cat', 'El perro grande', ['el', 'gato', 'blanco']],
+    ['The white cat and dog', 'El caballo negro', ['el', 'gato', 'negro', 'blanco']]
+  ]) assert.equal(wrongMeaning(prompt, draft, bank, 'es', 'en'), false, draft);
+});
+
 test('a literal colour inside an idiom or compound cannot trigger a penalty', () => {
   for (const [source, target, prompt, draft, bank] of [
     ['zh', 'en', '红茶', 'black tea', ['red', 'tea']],

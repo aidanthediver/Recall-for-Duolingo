@@ -57,15 +57,16 @@ For ‘Buongiorno, dov’è la cassa?’, ‘Good morning, where is the checkout
 
 ### Strict vocabulary practice
 
-**Strict practice may cost a heart.** A missing match alone never triggers a penalty. The word must change the meaning, be absent from the bank, and appear in Recall’s vocabulary. The rest of your answer must fit. Uncertain spellings remain editable.
+**Strict practice may cost a heart.** Recall checks for known changes in meaning against the prompt and tiles. It can recognise a wrong noun and a wrong description together when both contrasts are clear and the rest fits. Missing tiles alone never trigger a penalty. Uncertain spellings remain editable.
 
-Recall uses **Skip** if it finds a single, usable button. If **Skip** is absent, Recall may deliberately submit a wrong tile. Otherwise, the draft stays editable. Duolingo controls retries.
+Recall uses **Skip** if it finds a single, usable button. If **Skip** is absent, Recall may deliberately submit a wrong tile. If neither action is safe, Recall flags the meaning error and leaves the lesson controls to you. Duolingo controls grading and retries.
 
 | Prompt | Equivalent wording | Different meaning |
 | --- | --- | --- |
 | Va bene, il maglione è qui. | sweater or jumper | T-shirt |
 | Anche la maglietta è nera. | T-shirt or shirt | sweater |
 | Il cappello è bianco. | white | yellow |
+| Il maglione è bianco. | The sweater is white. | The sweater is black. / The T-shirt is black. |
 
 Recall’s local vocabulary covers [selected nouns](extension/vocabulary.js) in 32 languages. All 47 profiles check contrasts in colour, size, temperature, speed, and whether something is open or closed. For example, **large** can mean **big**, while **small** means the opposite.
 

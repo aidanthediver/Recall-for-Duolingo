@@ -1527,11 +1527,58 @@
     });
   }
 
+  // For two errors, require a single subject and a single description.
+  // Read the whole noun independently of adjective order and tile boundaries.
+  function describedNoun(reading, code) {
+    const lex = lexicon(languageKey(code));
+    if (!lex || reading.entries.size !== 1 || reading.alone) return null;
+    const hit = reading.entries.values().next().value;
+    const words = reading.parts.slice();
+    words.splice(hit.index, hit.length);
+    const link = linkingVerbs[code]?.split(' ') || [];
+    if (/^zh/.test(code)) link.push('是', '很');
+    if (code === 'ja') link.push('は', 'が');
+    if (link.includes(words.at(-1))) words.pop();
+    if (lex.articles.has(words[0])) words.shift();
+    const form = words.join(words.some(w => compact.test(w)) ? '' : ' ');
+    const sense = lex.forms.get(form);
+    const index = reading.parts.indexOf(words[0]);
+    if (!sense || descriptorTable(code).forms.has(form) ||
+        !words.every((word, i) => reading.parts[index + i] === word)) return null;
+    return { sense, form, index, length: words.length };
+  }
+
+  function pairedContrast(question, description, origin, code, cue, answer, labels, bank) {
+    const expected = describedNoun(question, origin);
+    const typed = describedNoun(description, code);
+    if (!expected || !typed || expected.sense === typed.sense) return null;
+    const target = lexicon(languageKey(code));
+    const nouns = vocabulary[target.code][expected.sense]?.split('|');
+    const forms = cue.sense.variants(code);
+    if (!nouns || nouns.some(form => possibleSlip(typed.form, form)) ||
+        forms.some(form => possibleSlip(answer.form, form))) return null;
+    if (assemble(description.parts, bank)) return null;
+
+    // Only the complete trial counts as evidence. Never return its indices
+    // to the lesson, even if a distractor supplies one of the wrong words.
+    for (const noun of nouns) {
+      for (const form of forms) {
+        const trial = description.parts.slice();
+        const edits = [[typed, noun], [answer, form]].sort(([a], [b]) => b.index - a.index);
+        for (const [hit, value] of edits) trial.splice(hit.index, hit.length, ...tokens(value, true));
+        if (assemble(trial, bank)) {
+          return wrongOption(labels.map(label => analyse(label, target)), [expected.sense], target);
+        }
+      }
+    }
+    return null;
+  }
+
   function descriptionMatch(prompt, draft, labels, source, lang, strict) {
     const code = replyProfile(lang);
     if (!strict && !wording[code]) return null;
     if (/[?？؟\p{N}]/u.test(prompt + draft)) return null;
-    const description = readDescription(draft, code);
+    const description = readDescription(strict ? joinCompound(draft, lexicon(languageKey(lang))) : draft, code);
     if (!description) return null;
     let origin = replyProfile(source);
     let question;
@@ -1547,12 +1594,12 @@
         question = candidate;
       }
     } else if (origin && origin !== code) {
-      question = readDescription(prompt, origin);
+      question = readDescription(strict ? joinCompound(prompt, lexicon(languageKey(source))) : prompt, origin);
     }
-    if (!question || question.alone !== description.alone || question.head !== description.head ||
+    if (!question || question.alone !== description.alone ||
         question.entries.size !== description.entries.size) return null;
     // Align concepts, not word positions. A description can change order
-    // between languages. Multiple discrepancies do not justify a penalty.
+    // between languages. Require exactly one differing descriptor in strict mode.
     const differences = [];
     for (const [family, term] of description.entries) {
       const cue = question.entries.get(family);
@@ -1563,15 +1610,20 @@
     const [cue, answer] = strict ? differences[0] : [question.entries.values().next().value,
       description.entries.values().next().value];
 
-    // Reject conflicting nouns. A sentence with two possible mistakes
-    // does not identify which word the learner meant to practise.
+    const target = strict && lexicon(languageKey(lang));
+    const bank = labels.map(label => tokens(lower(joinCompound(normalise(label), target), code), true));
+    if (strict && !question.alone) {
+      const pair = pairedContrast(question, description, origin, code, cue, answer, labels, bank);
+      if (pair) return pair;
+    }
+    if (question.head !== description.head) return null;
+    // A single description error requires matching nouns.
     if (!question.alone && lexicon(origin) && lexicon(code)) {
       const nouns = (text, key) => analyse(text, lexicon(key)).found
         .filter(item => !descriptorTable(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
       if (nouns(prompt, origin) !== nouns(draft, code)) return null;
     }
 
-    const bank = labels.map(label => tokens(lower(normalise(label), code), true));
     const table = descriptorTable(code);
     const variants = cue.sense.variants(code);
     if (strict) {
