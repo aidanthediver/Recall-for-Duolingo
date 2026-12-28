@@ -50,7 +50,9 @@
       const matches = all(document, '#' + CSS.escape(id));
       if (matches.length !== 1) return null;
       const [tip] = matches;
-      if (tip.matches(PANEL) || (!line.contains(tip) && tip.querySelector(ROW))) candidates.add(tip);
+      if (tip.matches(PANEL) || (!line.contains(tip) && (tip.querySelector(ROW) || tip.matches('div,span')))) {
+        candidates.add(tip);
+      }
     }
     if (trigger.id) {
       if (all(document, '#' + CSS.escape(trigger.id)).length !== 1) return null;
@@ -73,6 +75,30 @@
     return tip;
   }
 
+  // Some linked hints use plain blocks without list or table semantics.
+  // Require a single vertical stack, never adjacent columns or groups.
+  function stackedRows(tip) {
+    let wrapper = tip;
+    for (let depth = 0; depth < 4; depth++) {
+      if (wrapper.children.length > 12 ||
+          Array.from(wrapper.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) return [];
+      const rows = Array.from(wrapper.children).filter(visible);
+      if (rows.length === 1) {
+        wrapper = rows[0];
+        continue;
+      }
+      let bottom = -Infinity;
+      for (const row of rows) {
+        if (!row.matches('div,span,p') || row.querySelector('div,p,ul,ol,table,br,hr')) return [];
+        const rect = row.getBoundingClientRect();
+        if (rect.top < bottom || !rect.height || !rect.width) return [];
+        bottom = rect.bottom;
+      }
+      return rows;
+    }
+    return [];
+  }
+
   function read(root, trigger) {
     if (!root?.matches(ROOT) || !trigger?.matches(TOKEN) || !trigger.matches(':hover,:focus-within') ||
         !visible(root) || !visible(trigger) || trigger.closest(ROOT) !== root || trigger.closest(LESSON + ',' + PANEL) ||
@@ -84,7 +110,9 @@
         tip.matches(CONTROL) || tip.querySelector(CONTROL + ',' + LESSON + ',' + TOKEN + ',[role="tooltip"]') ||
         all(tip, GROUP).filter(visible).length > 1) return null;
 
-    const rows = all(tip, ROW).filter(el => visible(el) && !tip.contains(el.parentElement.closest(ROW)));
+    const marked = all(tip, ROW);
+    const rows = marked.length ? marked.filter(el => visible(el) && !tip.contains(el.parentElement.closest(ROW)))
+      : stackedRows(tip);
     if (rows.length < 2 || rows.length > 8 || rows.some(row => row.parentElement !== rows[0].parentElement ||
         row.querySelector('br,th') || all(row, 'td,[role="cell"]').filter(visible).length > 1)) return null;
     const term = clean(textOf(trigger, true));

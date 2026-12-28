@@ -270,7 +270,7 @@ def check_exercise_settings(request, session, evaluate, wait):
         }
         const make = (tag, test, text = '') => {
             const el = document.createElement(tag);
-            el.dataset.test = test;
+            if (test) el.dataset.test = test;
             el.textContent = text;
             return el;
         };
@@ -459,6 +459,22 @@ def check_exercise_settings(request, session, evaluate, wait):
             fixture.before = await fixture.snapshot();
             document.body.prepend(fixture.root);
         };
+        fixture.hint = async (term, meanings, row) => {
+            const {make, root} = fixture;
+            const token = make('span', 'hint-token', term);
+            token.lang = 'it';
+            token.tabIndex = 0;
+            const tip = make('div', 'hint-tooltip');
+            tip.role = 'tooltip';
+            tip.id = term + '-tip';
+            token.setAttribute('aria-describedby', tip.id);
+            root.querySelector('[data-test="hint-sentence"]').replaceChildren('Il ', token, ' è qui.');
+            tip.append(...meanings.map(text => make('div', row, text)));
+            document.body.append(tip);
+            token.focus();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            tip.remove();
+        };
         fixture.grade = verdict => {
             fixture.feedback.dataset.test = 'blame blame-' + verdict;
             fixture.feedback.textContent = verdict;
@@ -512,23 +528,21 @@ def check_exercise_settings(request, session, evaluate, wait):
         raise SystemExit('Two graded revisions should give a meaning hint without submitting')
     print('Only trusted, positively graded revisions trained the local meaning hint')
 
+    lesson('Il supermercato è qui.', 'The store is grocery here')
+    evaluate("fixture.hint('supermercato', ['store', 'grocery store', 'supermarket'])")
+    check('The supermarket is here')
+    offer = 'Use “grocery store” for “supermarket”? Press Check again.'
+    if evaluate('fixture.words.length || fixture.checks.length') or evaluate('fixture.message') != offer:
+        raise SystemExit('A linked tooltip did not offer the complete phrase before selecting tiles')
+    press_enter()
+    wait('fixture.skips || fixture.checks.length')
+    if evaluate('fixture.skips') or evaluate('fixture.checks') != ['The grocery store is here']:
+        raise SystemExit('The approved phrase did not select both tiles exactly once')
+    grade('incorrect', False)
+    print('Confirmed a complete tooltip phrase without learning from an incorrect grade')
+
     lesson('Il divano è qui.', 'The sofa is here')
-    evaluate("""(async () => {
-        const {make, root} = fixture;
-        const token = make('span', 'hint-token', 'divano');
-        token.lang = 'it';
-        token.tabIndex = 0;
-        const tip = make('div', 'hint-tooltip');
-        tip.role = 'tooltip';
-        tip.id = 'sofa-tip';
-        token.setAttribute('aria-describedby', tip.id);
-        root.querySelector('[data-test="hint-sentence"]').replaceChildren('Il ', token, ' è qui.');
-        tip.append(make('div', 'hint-translation', 'sofa'), make('div', 'hint-translation', 'couch'));
-        document.body.append(tip);
-        token.focus();
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        tip.remove();
-    })()""")
+    evaluate("fixture.hint('divano', ['sofa', 'couch'], 'hint-translation')")
     check('The couch is here')
     offer = 'Use “sofa” for “couch”? Press Check again.'
     if evaluate('fixture.words.length || fixture.checks.length') or evaluate('fixture.message') != offer:

@@ -83,9 +83,12 @@
         if (!protectedPhrase(key)) options.set(key, value);
       }
       if (options.size < 2) continue;
-      for (const [key, meaning] of options) {
-        const hit = locate(meaning);
-        if (!hit) continue;
+      const hits = Array.from(options, ([key, meaning]) => ({ key, hit: locate(meaning) }))
+        .filter(entry => entry.hit);
+      for (const { key, hit } of hits) {
+        // If the learner wrote a listed phrase, never rewrite just one
+        // word inside it, even when that word is also a definition.
+        if (hits.some(entry => entry.hit !== hit && entry.hit.start <= hit.start && entry.hit.end >= hit.end)) continue;
         for (const [other, to] of options) {
           if (other !== key) matches.push({ term: term.raw, hit, to });
         }
@@ -120,16 +123,15 @@
     if (!plan || !plan.matches.length || plan.matches.length > 16) return null;
     const { text, target, matches } = plan;
     if (matcher.literalBank(text, labels, target)) return null;
-    let result = null;
+    const fits = [];
     for (const { term, hit, to } of matches) {
       if (matcher.literalBank(hit.raw, labels, target)) continue;
       const trial = text.slice(0, hit.start) + to + text.slice(hit.end);
       const indices = matcher.literalBank(trial, labels, target);
       if (!indices) continue;
-      if (result && (result.term !== term || result.from !== hit.raw || result.to !== to)) return null;
-      result = { indices, from: hit.raw, to, term };
+      fits.push({ indices, from: hit.raw, to, term });
     }
-    return result;
+    return matcher.completeMeaning(fits, target);
   }
 
   const api = Object.freeze({ fit, supports });
