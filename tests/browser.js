@@ -660,6 +660,22 @@
         stage.querySelector('[data-test~="blame-correct"]'), 'The accepted wording was lost');
     });
   }
+  for (const draft of ['the t shirt', 'the tshirt']) {
+    await check('An omitted hyphen selects one T-shirt tile for “' + draft + '”', async () => {
+      const sample = {
+        type: 'translate', prompt: 'la maglietta', items: ['shirt', 'the', 'T-shirt'], correct: 'the T-shirt'
+      };
+      const state = await start(sample, lesson => {
+        englishBank(lesson);
+        // A mixed bank leaves the heading as the only reliable language cue.
+        lesson.options.children[0].querySelector('span').lang = 'it';
+      });
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(state.picks.length === 2 && ui()?.querySelector('textarea')?.value === draft,
+        'The compound changed the draft or selected extra tiles');
+    });
+  }
   await check('OK selects Okay and leaves the chosen noun for the lesson to grade', async () => {
     const state = await guidedBank({
       type: 'translate', prompt: 'Va bene, il maglione è qui.',

@@ -12,7 +12,7 @@
     if (typeof value !== 'string') return '';
     return value.normalize('NFC').replace(/[\u200b\u200e\u200f\ufeff]/gu, '')
       .trim().replace(/\s+/gu, ' ')
-      .replace(/[’‘ʼ＇]/gu, "'").replace(/[‐‑﹣－]/gu, '-');
+      .replace(/[’‘ʼ＇]/gu, "'").replace(/[֊־‐‑﹣－]/gu, '-');
   }
 
   function lower(text, lang) {
@@ -131,7 +131,7 @@
     if (typeof input !== 'string' || input.length > 1500 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string' || v.length > 500) || labels.join(' ').length > 2500) return [];
-    const draft = tokens(normalise(input), false);
+    const draft = tokens(restoreHyphens(normalise(input), labels, lang), false);
     const folded = draft.map(part => lower(part, lang));
     if (/^en(?:-|$)/i.test(lang)) {
       const spellings = new Set(labels.map(label => normalise(label).toLowerCase()));
@@ -357,9 +357,85 @@
     return result;
   }
 
+  const terms = /[\p{L}\p{M}\p{N}'-]+/gu;
+  const compactBoundary = new RegExp('(?=' + compact.source + ')|(?<=' + compact.source + ')', 'u');
+
+  // These spellings can change the meaning, even if only one is on offer.
+  const distinctHyphens = {
+    en: /^(?:co-ops?|re-(?:sign|cover|form|present|mark|count|dress)(?:s|ed|ing)?|re-(?:leas|creat)(?:es?|ed|ing|ion))$/,
+    fr: /^peut-être$/
+  };
+
+  // Only a hyphen supplied by the tile can become a space or disappear.
+  // Walk the parts once, without generating every possible spelling.
+  function compoundEnd(parts, text, start) {
+    let pos = start;
+    for (const part of parts) {
+      if (pos !== start && (text[pos] === '-' || text[pos] === ' ')) pos++;
+      if (!text.startsWith(part, pos)) return -1;
+      pos += part.length;
+    }
+    return pos;
+  }
+
+  function restoreHyphens(text, labels, lang, bank = true) {
+    if (!labels.some(label => /[-֊־‐‑﹣－]/u.test(label))) return text;
+    const code = languageKey(lang);
+    if (!code) return text;
+    const available = new Set(labels.map(label => lower(normalise(label), lang)));
+    const compounds = new Map();
+    for (const tile of available) {
+      for (const word of tile.match(terms) || []) {
+        if (!word.includes('-') || distinctHyphens[code]?.test(word)) continue;
+        // Keep signs, numeric ranges, and standalone punctuation intact.
+        if (/\p{N}-\p{N}/u.test(word) || !/\p{L}/u.test(word)) continue;
+        const parts = word.split('-');
+        if (parts.every(part => /^[\p{L}\p{N}][\p{L}\p{M}\p{N}']*$/u.test(part))) compounds.set(word, parts);
+      }
+    }
+    if (!compounds.size) return text;
+
+    // Track original offsets, since folding case can change a word’s length.
+    // Compact scripts can run directly into the next word without a space.
+    const boundaries = new Map();
+    let shift = 0;
+    const folded = text.replace(terms, (raw, index) => {
+      boundaries.set(index + shift, index);
+      return raw.split(compactBoundary).map(part => {
+        const key = lower(part, lang);
+        index += part.length;
+        shift += key.length - part.length;
+        boundaries.set(index + shift, index);
+        return key;
+      }).join('');
+    });
+
+    let result = '', start = 0;
+    for (const [pos, index] of boundaries) {
+      if (index < start) continue;
+      let match;
+      for (const [tile, parts] of compounds) {
+        const end = compoundEnd(parts, folded, pos);
+        if (!boundaries.has(end)) continue;
+        const typed = folded.slice(pos, end);
+        if (typed === tile || available.has(typed)) continue;
+        if (bank && typed.split(' ').every(part => available.has(part))) continue;
+        // Different hyphen placements can produce the same spelling.
+        if (match) {
+          match = null;
+          break;
+        }
+        match = { tile, end: boundaries.get(end) };
+      }
+      if (!match) continue;
+      result += text.slice(start, index) + match.tile;
+      start = match.end;
+    }
+    return result + text.slice(start);
+  }
+
   // An exact literal answer always wins. Use the supplied spellings to
   // handle several omissions together without growing the variant search.
-  const terms = /[\p{L}\p{M}\p{N}'-]+/gu;
   function restoreSpelling(text, labels, lang, exact) {
     const english = /^en(?:-|$)/i.test(lang);
     const available = new Set(lower(normalise(labels.join(' ')), lang).match(terms));
@@ -404,8 +480,13 @@
     if (typeof input !== 'string' || input.length > 500 || !Array.isArray(labels) ||
         !labels.length || labels.length > 100 ||
         labels.some(v => typeof v !== 'string') || labels.join(' ').length > 2500) return null;
-    const draft = normalise(input);
     if (lang && !languageKey(lang)) return null;
+    const original = normalise(input);
+    const draft = restoreHyphens(original, labels, lang, exact === exactBank);
+    if (draft !== original) {
+      const indices = exact(draft, labels, lang);
+      if (indices) return { wording: draft, indices };
+    }
     const contractions = settings.contractions !== false;
     if (lang && !/^en(?:-|$)/i.test(lang)) return contractions ? restoreSpelling(draft, labels, lang, exact) : null;
     const tidy = !contractions ? draft : draft.replace(/^'(.+)'([.?!]?)$/, '$1$2')
