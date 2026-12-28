@@ -46,9 +46,9 @@ test('the answer language determines the accent in all translation directions', 
   assert.equal(pairs.size, 2162);
 });
 
-function cycle(tag, forms, extra) {
+function cycle(tag, forms, keys) {
   for (const [i, letter] of forms.entries()) {
-    assert.equal(next(letter, tag, extra), forms[(i + 1) % forms.length], tag + '/' + letter);
+    assert.equal(next(letter, tag, keys), forms[(i + 1) % forms.length], tag + '/' + letter);
   }
 }
 
@@ -71,10 +71,15 @@ test('cycling preserves the case, allows repeated taps, and returns to the origi
   assert.equal(next('U', 'zh-Latn-pinyin'), 'Ū');
 });
 
-test('native keys supplement the local layout without leaking into the next exercise', () => {
+test('a character row determines the available accents and their order for that exercise', () => {
   cycle('', ['e', 'è', 'é'], 'ÀÁÈÉÌÍÒÓÙÚ');
   cycle('', ['क', 'क़'], 'क़');
-  cycle('it', ['a', 'à', 'á'], 'ÁÀàá');
+  cycle('it', ['a', 'á', 'à'], 'ÁÀàá');
+  cycle('it', ['e', 'é'], 'àéìòù');
+  cycle('it', ['E', 'É'], 'é');
+  assert.equal(next('e', 'it', 'àò'), '');
+  assert.equal(next('e', 'it', ''), '');
+  assert.equal(next('e', 'it'), 'è');
   cycle('it', ['a', 'à']);
   cycle('id', ['e', 'é'], 'É');
   assert.equal(next('e', 'id'), '');
@@ -83,6 +88,18 @@ test('native keys supplement the local layout without leaking into the next exer
   assert.equal(next('i', 'ru-Latn'), '');
   assert.equal(letters('it-Cyrl'), '');
   assert.equal(letters('zh-Hant-TW'), '');
+});
+
+test('a restricted row also takes precedence over generated variants and combining marks', () => {
+  cycle('vi', ['a', 'ă', 'â'], letters('vi'));
+  cycle('ja', ['ハ', 'パ'], 'パ');
+  cycle('he', ['ב', 'בִ'], 'בִ');
+  cycle('th', ['กิ', 'กิ่'], 'กิ่');
+  assert.equal(next('ก', 'th', 'กิ่'), '');
+  for (const [tag, letter] of [['vi', 'y'], ['ja', 'か'], ['he', 'ב'], ['th', 'ก']]) {
+    assert.equal(next(letter, tag, ''), '');
+    assert.ok(next(letter, tag));
+  }
 });
 
 test('an unsupported letter or an invalid tag never consumes a shortcut', () => {

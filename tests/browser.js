@@ -461,6 +461,18 @@
     assert(!cycle(field), 'Replaced a selection');
     assert(!state.picks.length && !state.submissions.length, 'An accent selected or submitted a tile');
   });
+  await check('Recall cycles only through the available Vietnamese buttons', async () => {
+    await start(bank, ({ options }) => {
+      for (const tile of options.children) tile.querySelector('span').lang = 'vi';
+    });
+    const field = edit('a');
+    for (const letter of ['ă', 'â', 'a']) {
+      assert(cycle(field) && field.value === letter, 'The cycle went beyond the displayed Vietnamese letters');
+    }
+    const breve = [...ui().querySelectorAll('#accents button')].find(key => key.textContent === 'ă');
+    breve.disabled = true;
+    assert(cycle(field) && field.value === 'â', 'A disabled Recall button remained in the cycle');
+  });
   await check('A wide range of accents wraps inside a narrow Recall answer', async () => {
     const state = await start(bank, ({ options }) => {
       for (const tile of options.children) tile.querySelector('span').lang = 'zh-Latn';
@@ -481,6 +493,41 @@
     last.focus();
     last.click();
     assert(keys.scrollTop > 0 && field.value === 'ūǜ' && !state.picks.length, 'The last accent was unreachable');
+  });
+  await check('Native Italian accents follow the clickable buttons on each press', async () => {
+    const { input, root } = render(keyboard);
+    const row = make('div');
+    const acute = make('button', '', 'é');
+    const grave = make('button', '', 'è');
+    row.append(acute);
+    root.append(row);
+    input.value = 'e';
+    input.focus();
+    await frame();
+    assert(cycle(input) && input.value === 'é', 'An absent Italian key entered the cycle');
+    assert(cycle(input) && input.value === 'e', 'The single accent did not wrap to the base');
+    row.prepend(grave);
+    acute.disabled = true;
+    assert(cycle(input) && input.value === 'è', 'The updated buttons were ignored');
+    assert(cycle(input) && input.value === 'e', 'A disabled native key remained in the cycle');
+    grave.hidden = true;
+    acute.disabled = false;
+    acute.setAttribute('aria-disabled', 'true');
+    assert(!cycle(input) && input.value === 'e', 'Unavailable buttons restored the full Italian layout');
+    acute.removeAttribute('aria-disabled');
+    assert(cycle(input) && input.value === 'é', 'A hidden key took priority over an available one');
+    assert(cycle(input) && input.value === 'e', 'The remaining key did not wrap');
+    acute.style.pointerEvents = 'none';
+    assert(!cycle(input), 'A key that ignores clicks remained in the cycle');
+    acute.hidden = true;
+    await frame();
+    assert(!cycle(input) && input.value === 'e', 'Hiding the last key restored the language defaults');
+    row.replaceChildren();
+    await frame();
+    assert(!cycle(input), 'An empty bank restored the language defaults');
+    row.remove();
+    await frame();
+    assert(cycle(input) && input.value === 'è', 'A removed bank still restricted the shortcut');
   });
   await check('Native accent buttons supply an untagged layout and respect a change of target', async () => {
     const { input, root, next } = render(keyboard);
