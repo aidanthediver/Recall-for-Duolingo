@@ -42,7 +42,7 @@ Open Recall from your browser’s extensions menu. Switch tabs with a click or t
 
 Press the **backtick** (`` ` ``) after a letter to cycle through its forms. In Italian, **e → è → é → e**. Capitals stay capitalised. In **Typing → Accent shortcut**, choose another key, such as **F2**, or **Off**. Use F2 if your keyboard already uses the backtick to compose accents.
 
-The shortcut follows the answer language in Recall and Duolingo’s own text boxes. It uses [local layouts](extension/accents.js) and recognised accent rows. English answers, unsupported letters, and active input methods keep their usual behaviour.
+In either text box, the shortcut follows the available accent buttons in order, skipping hidden and disabled keys. If only **é** is available for **e**, the cycle is **e → é → e**. Without a button row, Recall uses the answer language’s [local layout](extension/accents.js). English answers, unsupported letters, and active input methods keep their usual behaviour.
 
 **Button size** adjusts both rows from 28 to 48 px (default 32 px). Keys wrap within the answer width. Scroll vertically or use **Tab** for extra rows. **Shift** + click inserts capitals on Recall’s buttons. Hiding them keeps the shortcut available.
 

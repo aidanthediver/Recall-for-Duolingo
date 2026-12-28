@@ -39,8 +39,7 @@
     return rows.get(layout(tag)) || '';
   }
 
-  function build(code, extra) {
-    const groups = new Map();
+  function fallback(code) {
     let variants = rows.get(code) || '';
     if (code === 'vi') {
       for (const vowel of 'aăâeêioôơuưy') {
@@ -50,10 +49,17 @@
     if (code === 'ja') {
       variants += 'がぎぐげござじずぜぞだぢづでどばぱびぴぶぷべぺぼぽゔガギグゲゴザジズゼゾダヂヅデドバパビピブプベペボポヴ';
     }
-    for (const [item] of (variants + extra).matchAll(/\p{L}\p{M}*/gu)) {
+    return variants;
+  }
+
+  const thaiLetter = /^([ก-ฮ][ัิีึืุู]?)([่้๊๋]?)$/u;
+
+  function build(code, variants) {
+    const groups = new Map();
+    for (const [item] of variants.matchAll(/\p{L}\p{M}*/gu)) {
       const value = (code === 'tr' ? item.toLocaleLowerCase('tr') : item.toLowerCase()).normalize();
-      const root = bases.get(value) || value.normalize('NFD').replace(/\p{M}/gu, '');
-      if (root === value || !/^\p{L}$/u.test(root)) continue;
+      const root = bases.get(value) || thaiLetter.exec(value)?.[1] || value.normalize('NFD').replace(/\p{M}/gu, '');
+      if (root === value || !/^\p{L}\p{M}*$/u.test(root)) continue;
       if (!groups.has(root)) groups.set(root, new Set([root]));
       groups.get(root).add(value);
     }
@@ -78,7 +84,7 @@
   // Combining marks stay attached to their base. Preserve a Thai vowel and
   // leave complex clusters, punctuation, and unrelated scripts untouched.
   function marked(letter, code) {
-    const match = code === 'th' ? /^([ก-ฮ][ัิีึืุู]?)([่้๊๋]?)$/u.exec(letter)
+    const match = code === 'th' ? thaiLetter.exec(letter)
       : code === 'he' && /^([א-ת])([\u05b0-\u05b9\u05bb]?)$/u.exec(letter);
     if (!match) return '';
     const marks = code === 'th' ? '่้๊๋' : '\u05b7\u05b8\u05b6\u05b5\u05b4\u05b9\u05bb\u05b0\u05b1\u05b2\u05b3';
@@ -88,16 +94,17 @@
 
   // Cache just the active layout. Never store the learner's text.
   let active;
-  function next(letter, tag, extra = '') {
+  function next(letter, tag, keys) {
     if (typeof letter !== 'string' || !letter || letter.length > 8 ||
-        typeof extra !== 'string' || extra.length > 256) return '';
-    if (!active || active.tag !== tag || active.extra !== extra) {
+        (keys !== undefined && (typeof keys !== 'string' || keys.length > 256))) return '';
+    if (!active || active.tag !== tag || active.keys !== keys) {
       const code = layout(tag);
       if (code === null) return '';
-      active = { tag, extra, code, cycles: build(code, extra) };
+      // An empty row has no usable keys. Only a missing row uses the language defaults.
+      active = { tag, keys, code, cycles: build(code, keys ?? fallback(code)) };
     }
     const value = letter.normalize();
-    return active.cycles.get(value) || marked(value, active.code);
+    return active.cycles.get(value) || (keys === undefined ? marked(value, active.code) : '');
   }
 
   const api = Object.freeze({ letters, next });

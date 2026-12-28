@@ -202,6 +202,7 @@
   }
 
   const accentKeys = new Set(['`', '\\', '[', ']', ';', '/', '=', 'F2']);
+  const characterButton = 'button,[role="button"]';
   let nativeKeys = null;
 
   function sizeKeys(row) {
@@ -212,26 +213,43 @@
   // Only resize a row made entirely of character buttons and an optional
   // leading case switch. Keep the site's own controls and click handlers.
   function characterRow(root, field) {
-    const selector = 'button,[role="button"]';
     const after = el => field.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
-    const key = all(root, selector).find(el => after(el) && !el.closest(ANSWER + ',' + SENTENCE + ',' + HEADER) &&
-      /^(?![a-z]$)\p{L}\p{M}*$/u.test(clean(el.textContent).toLowerCase()) && visible(el));
-    if (!key) return null;
+    const keys = all(root, characterButton).filter(el => after(el) && !el.closest(ANSWER + ',' + SENTENCE + ',' + HEADER) &&
+      /^(?![a-z]$)\p{L}\p{M}*$/u.test(clean(el.textContent).toLowerCase()));
+    const key = keys.find(visible) || keys[0];
+    if (!key) {
+      // A bank can stay mounted while its buttons are replaced.
+      const previous = nativeKeys?.field === field && nativeKeys.bank;
+      return previous && root.contains(previous) && !previous.childElementCount ? previous : null;
+    }
     // Some versions wrap each key in a separate element.
     let row = key.parentElement;
     if (row.childElementCount === 1 && row.parentElement !== root &&
         !row.parentElement.contains(field)) row = row.parentElement;
     if (row === root || row.contains(field) || row.childElementCount > 100) return null;
-    const letters = [];
     for (const item of row.children) {
-      const buttons = item.matches(selector) ? [item] : all(item, selector);
+      const buttons = item.matches(characterButton) ? [item] : all(item, characterButton);
       if (buttons.length !== 1 || clean(item.textContent) !== clean(buttons[0].textContent)) return null;
       const letter = clean(item.textContent).normalize('NFC');
       if (item === row.firstElementChild && /^(?:[↑↓⇧⇩]|[Aa][aA])?$/u.test(letter)) continue;
       if (!/^(?:\p{L}\p{M}*|[¡¿·ʻ])$/u.test(letter)) return null;
+    }
+    return row;
+  }
+
+  // Read both banks at the moment of the shortcut. A key may change state
+  // without a new exercise, and keys on scrollable rows remain available.
+  function availableLetters(row) {
+    if (!row) return undefined;
+    const letters = [];
+    for (const button of all(row, characterButton)) {
+      const letter = clean(button.textContent).normalize();
+      if (!/^\p{L}\p{M}*$/u.test(letter) || button.closest(DISABLED + ',[hidden],[aria-hidden="true"]') ||
+          !visible(button) || getComputedStyle(button).pointerEvents === 'none' ||
+          button.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) continue;
       letters.push(letter);
     }
-    return { row, extra: letters.join('') };
+    return letters.join('');
   }
 
   function fitNativeRow() {
@@ -260,9 +278,10 @@
     const lang = field && ((RecallMatch.languageKey(tag) && tag) ||
       headingLanguage(clean(root.querySelector(HEADER)?.textContent || '')) ||
       headingLanguage(clean(field.placeholder).replace(/^type in /i, 'Write this in ')));
-    const { row, extra } = (field && RecallMatch.languageKey(lang) !== 'en' && characterRow(root, field)) || {};
+    const bank = field && RecallMatch.languageKey(lang) !== 'en' ? characterRow(root, field) : null;
+    const row = visible(bank) && !bank.hidden ? bank : null;
     if (nativeKeys && nativeKeys.field === field && nativeKeys.row === row) {
-      Object.assign(nativeKeys, { lang, extra });
+      Object.assign(nativeKeys, { lang, bank });
       if (row && nativeKeys.size !== settings.accentSize) {
         sizeKeys(row);
         nativeKeys.size = settings.accentSize;
@@ -277,7 +296,7 @@
       nativeKeys.row.style.removeProperty('--recall-row-x');
       nativeKeys.row.style.removeProperty('--recall-key-size');
     }
-    nativeKeys = field ? { field, lang, row, extra, size: settings.accentSize } : null;
+    nativeKeys = field ? { field, lang, row, bank, size: settings.accentSize } : null;
     if (!row) return;
     sizeKeys(row);
     row.setAttribute('data-recall-accents', '');
@@ -305,7 +324,8 @@
     if (!end || /^\p{M}/u.test(text.slice(end, end + 2))) return false;
     const letter = text.slice(Math.max(0, end - 16), end).match(/\p{L}\p{M}*$/u)?.[0];
     if (!letter) return false;
-    const next = own ? RecallAccents.next(letter, s.accentLang) : RecallAccents.next(letter, nativeKeys.lang, nativeKeys.extra);
+    const bank = own ? (s.accents.hidden ? null : s.accents) : nativeKeys.bank;
+    const next = RecallAccents.next(letter, own ? s.accentLang : nativeKeys.lang, availableLetters(bank));
     if (!next || (field.maxLength >= 0 && text.length + next.length - letter.length > field.maxLength)) return false;
     event.preventDefault();
     event.stopImmediatePropagation();
