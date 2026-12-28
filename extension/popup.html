@@ -8,85 +8,138 @@
 </head>
 <body>
   <header>
-    <img src="icons/48.png" width="38" height="38" alt="">
+    <img src="icons/48.png" width="42" height="42" alt="">
     <div><h1>Recall</h1><span>for Duolingo</span></div>
-  </header>
-  <main>
-    <label class="main">
-      <span>Type from memory<small>Keep choices for chats and gap-fill tasks.</small></span>
+    <label>
+      Type from memory
       <input type="checkbox" id="enabled" role="switch" checked disabled>
     </label>
-    <label>
-      <span>Prefer Duolingo’s keyboard<small>Switch back to the word bank when available.</small></span>
-      <input type="checkbox" id="native" role="switch" checked disabled>
-    </label>
-    <label>
-      <span>Accent keys<small>Show shortcuts for supported languages.</small></span>
-      <input type="checkbox" id="accents" role="switch" checked disabled>
-    </label>
-    <details class="options">
-      <summary>Exercise types</summary>
-      <label>
-        <span>Familiar word banks</span>
-        <input type="checkbox" id="translations" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Phrases with new words</span>
-        <input type="checkbox" id="guided" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Supported multiple-choice questions</span>
-        <input type="checkbox" id="choices" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Keep answers when switching<small>For translations, copy selected tiles into the text box and select tiles that match what you type.</small></span>
-        <input type="checkbox" id="syncDrafts" role="switch" checked disabled>
-      </label>
-    </details>
-    <details class="options">
-      <summary>Answer matching</summary>
-      <label>
-        <span>Contractions and missing apostrophes</span>
-        <input type="checkbox" id="contractions" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Minor typos and missing spaces<small>Accept clear slips and show the correction. Turn off to fix them yourself.</small></span>
-        <input type="checkbox" id="typos" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Grammar, agreement, and number</span>
-        <input type="checkbox" id="grammar" role="switch" checked disabled>
-      </label>
-      <label>
-        <span>Equivalent wording<small>With personalised hints, confirm new alternatives from visible definitions.</small></span>
-        <input type="checkbox" id="synonyms" role="switch" checked disabled>
-      </label>
-    </details>
-    <label>
-      <span>Strict vocabulary practice<small>For clear meaning errors, use Skip or a wrong tile if Skip is absent. This may cost a heart.</small></span>
-      <input type="checkbox" id="strict" role="switch" disabled>
-    </label>
-    <label>
-      <span>Learn from corrections<small>Reuse English corrections you approve in this browser profile.</small></span>
-      <input type="checkbox" id="learning" role="switch" disabled>
-    </label>
-    <details id="saved" hidden>
-      <summary id="review">Saved corrections</summary>
-      <ul id="edits"></ul>
-      <button id="forget-all" type="button">Forget all</button>
-    </details>
-    <label>
-      <span>Word hints<small>Flag a word only after Check. No time limit.</small></span>
-      <input type="checkbox" id="hints" role="switch" checked disabled>
-    </label>
-    <label>
-      <span>Personalised hints <span id="paused" hidden>(paused)</span><small>Learn from graded answers and retries in this browser profile.</small></span>
-      <input type="checkbox" id="personalised" role="switch" disabled>
-    </label>
-    <button id="clear-hints" type="button" hidden disabled>Clear hint history</button>
+  </header>
+  <nav role="tablist" aria-label="Settings">
+    <button type="button" role="tab" id="tab-typing" aria-controls="typing" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M9 15h6"/></svg>
+      Typing
+    </button>
+    <button type="button" role="tab" id="tab-matching" aria-controls="matching" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 2 2 4-5m3 3h9M3 16l2 2 4-5m3 3h9"/></svg>
+      Matching
+    </button>
+    <button type="button" role="tab" id="tab-learning" aria-controls="learning-panel" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5c4-1 7-1 10 1 3-2 6-2 10-1v14c-4-1-7-1-10 1-3-2-6-2-10-1zm10 1v14"/></svg>
+      Learning
+    </button>
+  </nav>
+  <main>
+    <section id="typing" role="tabpanel" aria-labelledby="tab-typing">
+      <h2>Keyboard</h2>
+      <div class="group">
+        <label>
+          <span>Prefer Duolingo’s keyboard<small>Use the built-in text box when available.</small></span>
+          <input type="checkbox" id="native" role="switch" checked disabled>
+        </label>
+        <label>
+          <span>Accent keys<small>Show shortcuts for supported languages.</small></span>
+          <input type="checkbox" id="accents" role="switch" checked disabled>
+        </label>
+        <label>
+          <span>Keep answers when switching<small>Carry your draft between typing and tiles.</small></span>
+          <input type="checkbox" id="syncDrafts" role="switch" checked disabled>
+        </label>
+      </div>
+      <h2>Exercise types</h2>
+      <div class="group">
+        <label>
+          Familiar word banks
+          <input type="checkbox" id="translations" role="switch" checked disabled>
+        </label>
+        <label>
+          Phrases with new words
+          <input type="checkbox" id="guided" role="switch" checked disabled>
+        </label>
+        <label>
+          Supported multiple-choice questions
+          <input type="checkbox" id="choices" role="switch" checked disabled>
+        </label>
+      </div>
+      <p class="note">Chats and gap-fill tasks keep their choices.</p>
+    </section>
+
+    <section id="matching" role="tabpanel" aria-labelledby="tab-matching" hidden>
+      <h2>Answer matching</h2>
+      <div class="group">
+        <label>
+          <span>Contractions and missing apostrophes<small>Match ‘I’m’ and ‘Im’ to ‘I am’.</small></span>
+          <input type="checkbox" id="contractions" role="switch" checked disabled>
+        </label>
+        <label>
+          <span>Minor typos and missing spaces<small>Accept clear slips and show the correction.</small></span>
+          <input type="checkbox" id="typos" role="switch" checked disabled>
+        </label>
+        <label>
+          <span>Grammar, agreement, and number<small>Allow small changes such as ‘is’ to ‘are’.</small></span>
+          <input type="checkbox" id="grammar" role="switch" checked disabled>
+        </label>
+        <label>
+          <span>Equivalent wording<small>Accept alternatives that fit the sentence.</small></span>
+          <input type="checkbox" id="synonyms" role="switch" checked disabled>
+        </label>
+      </div>
+      <h2>Grading</h2>
+      <div class="group">
+        <label>
+          <span>Strict vocabulary practice<small>Use Skip for clear meaning errors, or submit a wrong tile if Skip is missing. <strong>This may cost a heart.</strong></small></span>
+          <input type="checkbox" id="strict" role="switch" disabled>
+        </label>
+      </div>
+    </section>
+
+    <section id="learning-panel" role="tabpanel" aria-labelledby="tab-learning" hidden>
+      <div id="preferences">
+        <h2>Hints</h2>
+        <div class="group">
+          <label>
+            <span>Word hints<small>Flag a word after you press Check. Take as long as you need.</small></span>
+            <input type="checkbox" id="hints" role="switch" checked disabled>
+          </label>
+          <label>
+            <span>Personalised hints <span id="paused" hidden>(paused)</span><small>Adapt hints to your graded answers and retries in each language pair.</small></span>
+            <input type="checkbox" id="personalised" role="switch" disabled>
+          </label>
+          <button id="clear-hints" type="button" hidden disabled>Clear hint history</button>
+        </div>
+        <h2>Corrections</h2>
+        <div class="group">
+          <label>
+            <span>Learn from corrections<small>Reuse approved edits for the same question in each translation direction.</small></span>
+            <input type="checkbox" id="learning" role="switch" disabled>
+          </label>
+          <div id="saved" hidden>
+            <button type="button" id="review" aria-controls="history">Saved corrections</button>
+          </div>
+        </div>
+        <p class="note">Your learning history stays in this browser profile.</p>
+      </div>
+      <div id="history" hidden>
+        <div class="toolbar">
+          <button type="button" id="back">Back</button>
+          <h2>Saved corrections</h2>
+          <button id="forget-all" type="button">Forget all</button>
+        </div>
+        <ul id="edits" aria-label="Saved corrections"></ul>
+        <div class="toolbar" id="pages" hidden>
+          <button id="previous" type="button">Previous</button>
+          <span id="page" role="status"></span>
+          <button id="next" type="button">Next</button>
+        </div>
+      </div>
+    </section>
   </main>
   <footer>
-    <p id="tip">Press <kbd>Enter</kbd> to check. For new words, click a tile to insert it.</p>
+    <p id="tip">
+      <span>Press <kbd>Enter</kbd> to check. Click a tile to insert a new word.</span>
+      <span hidden>Duolingo grades the tiles that Recall submits.</span>
+      <span hidden>Choose Remember after a correct revision to save it here.</span>
+    </p>
     <p id="status" role="status"></p>
   </footer>
   <script src="popup.js"></script>

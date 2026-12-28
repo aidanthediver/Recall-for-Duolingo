@@ -134,7 +134,7 @@
     return matcher.completeMeaning(fits, target);
   }
 
-  const api = Object.freeze({ fit, supports });
+  const api = Object.freeze({ fit, supports, protectedPhrase });
   globalThis.RecallGlossary = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -21,13 +21,20 @@ async function openPopup(fail, initial = {}) {
       replaceChildren() { this.children = []; },
       addEventListener(name, callback) { this[name] = callback; },
       setAttribute(name, value) { this[name] = value; },
+      getAttribute(name) { return this[name]; },
       focus() { this.focused = true; }
     };
   }
   for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved',
-    'review', 'forget-all', 'hints', 'personalised', 'paused', 'clear-hints', ...options]) {
+    'tab-typing', 'tab-matching', 'tab-learning', 'typing', 'matching', 'learning-panel', 'preferences', 'tip',
+    'review', 'history', 'back', 'pages', 'previous', 'next', 'page',
+    'forget-all', 'hints', 'personalised', 'paused', 'clear-hints', ...options]) {
     assert.ok(source('popup.html').includes('id="' + key + '"'));
     controls[key] = element();
+  }
+  for (const id of ['typing', 'matching', 'learning']) {
+    controls.tip.append(element());
+    controls['tab-' + id]['aria-controls'] = id === 'learning' ? 'learning-panel' : id;
   }
   let changed;
   const storage = {
@@ -117,6 +124,28 @@ test('toolbar rolls back a failed save and keeps the error visible', async () =>
 
 const edit = { from: 'in', to: 'at', before: '', after: 'a school' };
 const other = { ...edit, after: 'the station' };
+
+test('keyboard navigation and paging keep correction history separate by direction', async () => {
+  const first = { ...edit, source: 'en', target: 'it', scope: 'a' };
+  const edits = [first, { ...first, source: 'de' }, { ...first, target: 'de' }, { ...first, scope: 'b' }];
+  const { controls, values, writes } = await openPopup(false, { edits });
+  controls['tab-typing'].keydown({ key: 'ArrowLeft', preventDefault() {} });
+  assert.ok(controls['tab-learning'].focused && controls.typing.hidden && !controls['learning-panel'].hidden);
+  controls.review.click();
+  assert.ok(controls.preferences.hidden && !controls.history.hidden && !controls.pages.hidden);
+  assert.equal(controls.edits.children.length, 3);
+  assert.equal(controls.edits.children[0].children[0].children[0].textContent, 'English → Italian');
+  controls.next.click();
+  assert.equal(controls.page.textContent, 'Page 2 of 2');
+  assert.equal(writes.length, 0);
+  await controls.edits.children[0].lastElementChild.click();
+  assert.deepEqual(values.edits, edits.slice(0, 3));
+  assert.ok(controls.pages.hidden);
+  controls.back.click();
+  assert.ok(controls.history.hidden && controls.review.focused);
+  controls['tab-learning'].keydown({ key: 'Home', preventDefault() {} });
+  assert.equal(controls['tab-typing']['aria-selected'], 'true');
+});
 
 test('learning is opt-in and switching it off keeps corrections available for review', async () => {
   const { controls, writes, changed } = await openPopup(false);

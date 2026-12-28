@@ -483,12 +483,13 @@ def check_exercise_settings(request, session, evaluate, wait):
         };
     })()""")
 
-    def lesson(prompt, tiles):
+    def lesson(prompt, tiles, all_enabled=True):
         evaluate("fixture.root.remove()")
         wait("!fixture.host")
         evaluate(f"fixture.lesson({json.dumps(prompt)}, {json.dumps(tiles.split())})")
-        wait("""fixture.host?.dataset.recall === 'bank' &&
-            !document.querySelector('[role=switch]:not(:checked)')""")
+        wait("fixture.host?.dataset.recall === 'bank'")
+        if all_enabled:
+            wait("!document.querySelector('[role=switch]:not(:checked)')")
 
     def check(draft, trusted=True):
         evaluate(f"""fixture.edit({json.dumps(draft)});
@@ -558,6 +559,48 @@ def check_exercise_settings(request, session, evaluate, wait):
         raise SystemExit('The confirmed wording did not survive a shuffled bank without the tooltip')
     print('Confirmed a tooltip alternative and recalled it after a correct grade')
 
+    # Change direction and pause hints. Approved corrections have their own
+    # permission and must leave the earlier English entry and hint model intact.
+    preferences = evaluate("chrome.storage.local.get(['hints', 'strict', 'learning'])")
+    saved = "chrome.storage.local.get({edits: []}).then(data => data.edits)"
+    prior = evaluate(saved)
+    evaluate("fixture.root.remove()")
+    wait("!fixture.host")
+    evaluate("""fixture.root.querySelector('h1').textContent = 'Write this in Italian';
+        fixture.root.querySelector('[data-test="hint-sentence"]').lang = 'en';
+        fixture.bank.lang = 'it';
+        fixture.remember = () => Array.from(fixture.root.children, host =>
+            chrome.dom.openOrClosedShadowRoot(host)?.querySelector('#remember')).find(Boolean);
+        chrome.storage.local.set({learning: true, hints: false, strict: false})""")
+    wait("""document.querySelector('#learning').checked && !document.querySelector('#hints').checked &&
+        !document.querySelector('#strict').checked && document.querySelector('#personalised').disabled""")
+    prompt, answer, draft = 'Now I eat a pear.', 'Ora mangio una pera', 'Ora mangio una mela'
+    lesson(prompt, answer, all_enabled=False)
+    check(draft)
+    if evaluate('fixture.words.length || fixture.checks.length'):
+        raise SystemExit('A new Italian correction was applied before approval')
+    check(answer)
+    if evaluate('fixture.checks') != [answer]:
+        raise SystemExit('The revised Italian answer did not reach Check once')
+    grade('correct', False)
+    wait('!!fixture.remember()')
+    if evaluate(saved) != prior:
+        raise SystemExit('A correct grade saved a correction without consent')
+    evaluate('fixture.remember().focus()')
+    for event in ('rawKeyDown', 'keyUp'):
+        request('Input.dispatchKeyEvent', session, type=event, key=' ', code='Space', windowsVirtualKeyCode=32)
+    wait(f"{saved}.then(edits => edits.length === {len(prior) + 1})")
+    edits = evaluate(saved)
+    pair = [edits[-1].get(key) for key in ('source', 'target', 'from', 'to')]
+    if edits[:-1] != prior or pair != ['en', 'it', 'mela', 'pera'] or not edits[-1].get('scope'):
+        raise SystemExit('Saving an Italian correction lost its direction or changed another correction')
+    lesson(prompt, 'pera Ora una mangio', all_enabled=False)
+    check(draft)
+    if evaluate('fixture.checks') != [answer] or evaluate(changed):
+        raise SystemExit('The approved Italian correction did not work independently of hints')
+    evaluate(f'chrome.storage.local.set({json.dumps(preferences)})')
+    print('Approved and reused an Italian correction with hints paused')
+
 
 def check_popup(request, folder, profile):
     version = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))['version']
@@ -584,11 +627,35 @@ def check_popup(request, folder, profile):
 
     def popup_layout():
         return evaluate("""(() => {
-            const main = document.querySelector('main');
+            const areas = Array.from(document.querySelectorAll('main, [role=tabpanel]:not([hidden])'));
             const footer = document.querySelector('footer').getBoundingClientRect();
             return [document.body.getBoundingClientRect().height, footer.top, footer.height,
-                main.scrollHeight - main.clientHeight, main.scrollWidth - main.clientWidth];
+                Math.max(...areas.map(el => el.scrollHeight - el.clientHeight)),
+                Math.max(...areas.map(el => el.scrollWidth - el.clientWidth))];
         })()""")
+
+    panels = {
+        'typing': ['native', 'accents', 'syncDrafts', 'translations', 'guided', 'choices'],
+        'matching': ['contractions', 'typos', 'grammar', 'synonyms', 'strict'],
+        'learning': ['learning', 'hints', 'personalised'],
+    }
+
+    def check_tab(name):
+        active = evaluate("""(() => {
+            const tabs = document.querySelectorAll('[role=tab][aria-selected=true]');
+            const panels = document.querySelectorAll('[role=tabpanel]:not([hidden])');
+            if (tabs.length !== 1 || panels.length !== 1 ||
+                tabs[0].getAttribute('aria-controls') !== panels[0].id) return null;
+            const controls = Array.from(document.querySelectorAll('[role=switch]'))
+                .filter(el => el.checkVisibility({visibilityProperty: true})).map(el => el.id);
+            return [tabs[0].id, controls.sort()];
+        })()""")
+        if active != ['tab-' + name, sorted(['enabled', *panels[name]])] or popup_layout() != layout:
+            raise SystemExit(f'Unexpected {name} tab controls or layout: {active}, {popup_layout()}')
+
+    def select_tab(name):
+        evaluate(f"document.querySelector('#tab-{name}').click()")
+        check_tab(name)
 
     session = open_page(request, url)
     wait("document.readyState === 'complete' && !!document.querySelector('#enabled:enabled')")
@@ -607,15 +674,24 @@ def check_popup(request, folder, profile):
         raise SystemExit('Unexpected saved correction in a fresh profile')
     if not evaluate("document.querySelector('#clear-hints').hidden"):
         raise SystemExit('Unexpected hint history in a fresh profile')
-    if evaluate("!!document.querySelector('details[open], dialog[open]') || !!document.querySelector('#status').textContent"):
-        raise SystemExit('Unexpected prompt or expanded settings in a fresh profile')
+    if evaluate("!document.querySelector('#history').hidden || !!document.querySelector('#status').textContent"):
+        raise SystemExit('Unexpected prompt or open history in a fresh profile')
     layout = popup_layout()
     if layout[0] > 600 or any(layout[3:]):
-        raise SystemExit(f'The collapsed popup requires scrolling: {layout}')
+        raise SystemExit(f'The popup requires scrolling: {layout}')
+    check_tab('typing')
     print(f'Profile {profile}: installed Recall {version}, checked popup, icon and defaults')
     if profile == 2:
         return extension
 
+    evaluate("document.querySelector('#tab-typing').focus()")
+    for key, code, name in [('ArrowRight', 39, 'matching'), ('End', 35, 'learning'),
+                            ('ArrowLeft', 37, 'matching'), ('Home', 36, 'typing')]:
+        for event in ('rawKeyDown', 'keyUp'):
+            request('Input.dispatchKeyEvent', session, type=event, key=key, code=key, windowsVirtualKeyCode=code)
+        if evaluate('document.activeElement.id') != 'tab-' + name:
+            raise SystemExit(f'{key} did not move focus to the {name} tab')
+        check_tab(name)
     evaluate("document.querySelector('#accents').click()")
     wait("!document.querySelector('#accents').disabled")
     if evaluate("chrome.storage.local.get('accents')") != {'accents': False}:
@@ -623,16 +699,21 @@ def check_popup(request, folder, profile):
     tip = "document.querySelector('#tip').checkVisibility({visibilityProperty: true})"
     if evaluate(tip) or not evaluate("!!document.querySelector('#status[role=status]').textContent"):
         raise SystemExit('The save notice did not replace the footer tip')
-    if popup_layout() != layout:
-        raise SystemExit('The save notice moved the footer or added a scrollbar')
+    for scheme in ('light', 'dark'):
+        request('Emulation.setEmulatedMedia', session, features=[dict(name='prefers-color-scheme', value=scheme)])
+        if not evaluate(f"matchMedia('(prefers-color-scheme: {scheme})').matches") or popup_layout() != layout:
+            raise SystemExit(f'The {scheme} save notice moved the footer or added a scrollbar')
+    request('Emulation.setEmulatedMedia', session, features=[])
     wait(tip)
     if popup_layout() != layout:
         raise SystemExit('Restoring the tip changed the popup layout')
-    evaluate("""document.querySelectorAll('details.options').forEach(group => {
-        group.querySelector('summary').click();
-        group.querySelectorAll('input').forEach(input => input.click());
-    })""")
-    wait(f"document.querySelectorAll('details.options[open] input:enabled:not(:checked)').length === {len(options)}")
+    for name in ('typing', 'matching'):
+        select_tab(name)
+        for key in panels[name]:
+            if key in options:
+                evaluate(f"document.getElementById('{key}').click()")
+    restored = f"{json.dumps(options)}.every(id => document.getElementById(id).matches(':enabled:not(:checked)'))"
+    wait(restored)
     # Leave one sample correction in this profile without using a real lesson.
     evaluate("""chrome.storage.local.set({
         edits: [{from: 'in', to: 'at', before: '', after: 'the school'}]
@@ -643,10 +724,18 @@ def check_popup(request, folder, profile):
         document.querySelector('#edits span')?.textContent === 'in the school → at the school'""")
     if evaluate(f"chrome.storage.local.get({json.dumps(options)})") != dict.fromkeys(options, False):
         raise SystemExit('Exercise, draft, or matching preferences did not persist')
-    collapsed = "document.querySelectorAll('details.options:not([open]) input:enabled:not(:checked)').length"
-    if evaluate(collapsed) != len(options):
-        raise SystemExit('Collapsed settings did not restore the saved preferences')
-    print('A second popup read the changed setting and one sample correction')
+    if not evaluate(restored):
+        raise SystemExit('Reopening the popup did not restore the saved preferences')
+    check_tab('typing')
+    select_tab('matching')
+    select_tab('learning')
+    evaluate("document.querySelector('#review').click()")
+    wait("document.querySelector('#history #edits li')?.checkVisibility()")
+    if popup_layout() != layout:
+        raise SystemExit('Reviewing a saved correction changed the popup layout')
+    evaluate("document.querySelector('#back').click()")
+    check_tab('learning')
+    print('Checked popup tabs, keyboard navigation, saved preferences and correction history')
 
     # Use synthetic counts to check the real popup without a lesson or network.
     toggle = "document.querySelector('#personalised')"
@@ -662,9 +751,7 @@ def check_popup(request, folder, profile):
     wait(f'!{toggle}.disabled && !{toggle}.checked')
     session = open_page(request, url)
     wait(f"!!document.querySelector('#personalised:enabled:not(:checked)') && !{clear}.hidden")
-    layout = popup_layout()
-    if layout[0] > 600 or any(layout[3:]):
-        raise SystemExit(f'Saved corrections and hint history require scrolling: {layout}')
+    select_tab('learning')
     evaluate(f'{toggle}.click()')
     wait(f'!{toggle}.disabled && {toggle}.checked')
     evaluate(f'{hints}.click()')
@@ -673,6 +760,7 @@ def check_popup(request, folder, profile):
         raise SystemExit('The longer pause message changed the popup layout')
     session = open_page(request, url)
     wait(f"!!document.querySelector('#hints:enabled:not(:checked)') && {toggle}.disabled && {toggle}.checked")
+    select_tab('learning')
     if not evaluate(f"!{clear}.hidden && !{clear}.disabled && !document.querySelector('#paused').hidden"):
         raise SystemExit('Paused hints should still allow clearing history')
     evaluate(f'{clear}.click()')

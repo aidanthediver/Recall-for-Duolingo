@@ -48,7 +48,7 @@
     return { from, to, before: '', after: next + ' ' + noun };
   }
 
-  function propose(draft, corrected, lang) {
+  function englishEdit(draft, corrected, lang) {
     const words = parse(draft, lang);
     const revised = parse(corrected, lang);
     if (!words || !revised || words.length !== revised.length) return null;
@@ -59,15 +59,96 @@
     return fragment(revised, i, words[i]) && fragment(words, i, revised[i]);
   }
 
-  function suggest(draft, labels, lang, edits) {
-    const words = parse(draft, lang);
-    if (!words || !matcher || !Array.isArray(edits) || !edits.length || edits.length > 50 ||
+  // The content script loads the hint and glossary helpers after this file.
+  // Their pure functions also work when personalised hints are switched off.
+  function scopeFor(draft, lang, context) {
+    if (typeof context?.prompt !== 'string' || !context.prompt.trim() || context.prompt.length > 300 ||
+        typeof draft !== 'string' || draft.length > 350) return null;
+    const hints = globalThis.RecallHints || (typeof module !== 'undefined' && require('./hints.js'));
+    const pair = hints && hints.direction(context.source, context.target);
+    if (!pair) return null;
+    const source = pair.source.tag, target = pair.target.tag;
+    if (hints.locale(lang) !== target) return null;
+    // Do not retain the sentence or prompt. Preserve case and punctuation
+    // in the prompt since either can distinguish different exercises.
+    const clean = text => text.normalize('NFC').trim().replace(/ +/g, ' ');
+    const scope = hints.feature(JSON.stringify(['correction', pair.key, clean(context.prompt),
+      clean(draft).replace(/[.!?。！？؟]+$/u, '')]));
+    return { source, target, scope };
+  }
+
+  const valid = text => typeof text === 'string' && text.length <= 350 &&
+    /^[\p{L}\p{M} '’ʼ,،、¿¡‐‑-]+[.!?。！？؟]?$/u.test(text.trim());
+
+  function localEdit(draft, corrected, lang) {
+    if (typeof Intl.Segmenter !== 'function' || !valid(draft) || !valid(corrected)) return null;
+    const glossary = globalThis.RecallGlossary || (typeof module !== 'undefined' && require('./glossary.js'));
+    if (!glossary?.protectedPhrase) return null;
+    const read = matcher.wordReader(lang);
+    const german = matcher.languageKey(lang) === 'de';
+    const left = read(draft), right = read(corrected);
+    const size = Math.min(left.length, right.length);
+    if (size < 3 || Math.max(left.length, right.length) > 48) return null;
+    let start = 0, end = 0;
+    while (start < size && left[start].key === right[start].key) start++;
+    while (end < size - start && left.at(-1 - end).key === right.at(-1 - end).key) end++;
+    // Require two unchanged anchors and a single substitution. Allow one
+    // word to map to a short phrase, including in scripts without spaces.
+    if (start + end < 2 || start + end !== size - 1) return null;
+    function span(text, words) {
+      const part = words.slice(start, words.length - end);
+      if (part.length > 3) return null;
+      const first = part[0].index, last = part.at(-1).index + part.at(-1).raw.length;
+      const raw = text.slice(first, last);
+      if (raw.length > 24 || !/^[\p{L}\p{M}]+(?:[ '’ʼ‐‑-][\p{L}\p{M}]+)*$/u.test(raw) ||
+          /['’ʼ‐‑-]/u.test((text[first - 1] || '') + (text[last] || '')) ||
+          glossary.protectedPhrase(part.map(w => w.key).join(' ')) ||
+          part.some(w => protectedWords.has(w.key) || (!german && /\p{Lu}/u.test(w.raw))) ||
+          text.indexOf(raw) !== text.lastIndexOf(raw)) return null;
+      return raw;
+    }
+    const from = span(draft, left), to = span(corrected, right);
+    return from && to ? { from, to, before: '', after: '' } : null;
+  }
+
+  function propose(draft, corrected, lang, context) {
+    if (context == null) return englishEdit(draft, corrected, lang);
+    const scope = scopeFor(draft, lang, context);
+    if (!scope) return null;
+    // Keep the existing English grammar safeguards. New English entries
+    // also require the exact scope, unlike older unlabelled fragments.
+    const edit = matcher.languageKey(lang) === 'en' ? englishEdit(draft, corrected, lang)
+      : localEdit(draft, corrected, scope.target);
+    return edit && { ...edit, ...scope };
+  }
+
+  function suggest(draft, labels, lang, edits, context) {
+    if (!matcher || typeof draft !== 'string' || draft.length > 350 ||
+        !Array.isArray(edits) || !edits.length || edits.length > 50 ||
         !Array.isArray(labels) || !labels.length || labels.length > 100 ||
-        labels.some(s => typeof s !== 'string' || !s.trim() || s.length > 100) ||
+        Array.from(labels).some(s => typeof s !== 'string' || !s.trim() || s.length > 100) ||
         labels.join(' ').length > 2000 || matcher.matchBank(draft, labels, lang)) return null;
+    const scope = scopeFor(draft, lang, context);
+    if (context != null && !scope) return null;
+    const words = parse(draft, lang);
     let result = null;
     for (const edit of edits) {
-      if (!edit || typeof edit.to !== 'string') continue;
+      if (!edit || typeof edit.to !== 'string' || typeof edit.from !== 'string') continue;
+      const scoped = Object.hasOwn(edit, 'source') || Object.hasOwn(edit, 'target') || Object.hasOwn(edit, 'scope');
+      if (scoped) {
+        if (!scope || edit.source !== scope.source || edit.target !== scope.target || edit.scope !== scope.scope) continue;
+        if (matcher.languageKey(scope.target) !== 'en') {
+          if (!edit.from || edit.to.length > 24 || !draft.includes(edit.from)) continue;
+          const candidate = draft.replace(edit.from, () => edit.to);
+          const rule = localEdit(draft, candidate, scope.target);
+          if (!rule || Object.keys(rule).some(k => rule[k] !== edit[k])) continue;
+          if (result && result !== candidate) return null;
+          result = candidate;
+          continue;
+        }
+      }
+      // Older entries have no language fields and are English only.
+      if (!words) continue;
       for (let i = 1; i < words.length; i++) {
         if (words[i] !== edit.from) continue;
         // Validate even a stored rule against the same contextual constraints.
@@ -80,7 +161,7 @@
         result = candidate;
       }
     }
-    return result && matcher.matchBank(result, labels, lang) ? result : null;
+    return result && matcher.literalBank(result, labels, lang) ? result : null;
   }
 
   const api = Object.freeze({ propose, suggest });
