@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   matchChoice, matchBank, suggestBank, numberMatch, phraseMatch, typoMatch, wordSense,
-  wrongMeaning, mistakeTile, reviewWord, languageKey, draftTiles
+  wrongMeaning, mistakeTile, reviewWord, languageKey, draftTiles, literalBank
 } = require('../extension/matcher.js');
 
 test('matches the whole choice, preserving the original index', () => {
@@ -80,6 +80,90 @@ test('handles contractions and punctuation tiles without guessing missing letter
   assert.deepEqual(matchChoice('porte‑monnaie', ['porte-monnaie']), [0]);
   assert.equal(matchBank('cant', ["can't"]), null);
   assert.equal(matchBank('re sign', ['re-sign']), null);
+});
+
+test('typed compounds can omit a tile’s hyphen without a synonym or typo correction', () => {
+  const off = { typos: false, contractions: false, grammar: false, synonyms: false };
+  const labels = Object.freeze(['T-shirt', 'the', 'shirt']);
+  for (const draft of ['the t shirt', 'the tshirt', 'The T-SHIRT!']) {
+    assert.deepEqual(matchBank(draft, labels, 'en-GB', off), [1, 0]);
+    assert.deepEqual(draftTiles(draft, labels, 'en'), [1, 0]);
+    assert.deepEqual(matchChoice(draft, ['the shirt', 'the T-shirt'], 'en', off), [1]);
+  }
+  assert.equal(literalBank('the tshirt', labels, 'en'), null);
+  assert.deepEqual(matchBank('its a t shirt', ['a', 'T‑shirt', "it's"], 'en'), [2, 0, 1]);
+  assert.deepEqual(matchBank('tshirts and t shirts', ['T-shirts', 'and', 'T-shirts'], 'en'), [0, 1, 2]);
+  assert.deepEqual(draftTiles('the tshirt and', labels, 'en'), [1, 0]);
+  assert.deepEqual(matchBank('un teeshirt', ['un tee-shirt'], 'fr'), [0]);
+  assert.deepEqual(matchBank('T paita', ['T-paita'], 'fi'), [0]);
+  assert.deepEqual(matchChoice('टीशर्ट', ['टी-शर्ट', 'किताब'], 'hi'), [0]);
+});
+
+test('each answer language can match a previously unseen hyphenated tile', () => {
+  const { languages } = require('../extension/hints.js');
+  for (const lang of languages) {
+    for (const draft of ['luma nori', 'lumanori']) {
+      assert.deepEqual(matchBank(draft, ['luma-nori', 'luma'], lang), [0], lang);
+      assert.deepEqual(matchChoice(draft, ['luma', 'luma-nori'], lang), [1], lang);
+      assert.deepEqual(draftTiles(draft, ['luma-nori', 'luma'], lang), [0], lang);
+    }
+  }
+});
+
+test('hyphen matching uses the supplied spelling across languages and compound lengths', () => {
+  for (const [lang, label] of [
+    ['en', 'mother-in-law'], ['fr', 'arc-en-ciel'], ['pt-BR', 'guarda-chuva'],
+    ['de', 'E-Mail'], ['ru', 'кто-то'], ['id', 'anak-anak'], ['hi', 'धीरे-धीरे'],
+    ['fil', 'araw-araw'], ['ja', 'T-シャツ'], ['he', 'בית-ספר'], ['en', '5-year-old']
+  ]) {
+    for (const separator of [' ', '', '-', '‑']) {
+      const draft = label.replaceAll('-', separator);
+      assert.deepEqual(matchBank(draft, ['other', label], lang), [1], draft);
+      assert.deepEqual(matchChoice(draft, [label, 'other'], lang), [0], draft);
+      assert.deepEqual(draftTiles(draft, ['other', label], lang), [1], draft);
+    }
+  }
+  for (const draft of ['my mother-in law', 'my mother inlaw', 'my motherin-law']) {
+    assert.deepEqual(matchBank(draft, ['my mother-in-law'], 'en'), [0], draft);
+  }
+  assert.deepEqual(matchBank('a blue green t shirt', ['T-shirt', 'a', 'blue-green'], 'en'), [1, 2, 0]);
+  assert.deepEqual(matchBank("l'arc en ciel", ["l'arc-en-ciel"], 'fr'), [0]);
+  assert.deepEqual(matchBank('私はTシャツを買う', ['私', 'は', 'T-シャツ', 'を', '買う'], 'ja'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(matchBank('我的T恤', ['我', '的', 'T-恤'], 'zh'), [0, 1, 2]);
+  assert.deepEqual(matchBank('my email', ['my', 'e-mail', 'your email'], 'en'), [0, 1]);
+  assert.deepEqual(matchBank('İzmir email', ['İzmir', 'e-mail'], 'en'), [0, 1]);
+  assert.deepEqual(matchBank('E posta', ['e-posta'], 'tr'), [0]);
+  assert.deepEqual(matchBank('בית ספר', ['בית־ספר'], 'he'), [0]);
+});
+
+test('compound matching preserves literal tiles, word boundaries, and meaning', () => {
+  const labels = ['T-shirt', 'tshirt', 't', 'shirt'];
+  for (const [draft, indices] of [['tshirt', [1]], ['t shirt', [2, 3]]]) {
+    assert.deepEqual(matchBank(draft, labels, 'en'), indices);
+    assert.deepEqual(draftTiles(draft, labels, 'en'), indices);
+  }
+  for (const draft of ['a tshirt tshirt', 'a tshirts', 'a t--shirt', 'a t, shirt', 'a sweater', 'a redtshirt']) {
+    assert.equal(matchBank(draft, ['a', 'T-shirt'], 'en'), null, draft);
+  }
+  assert.equal(matchChoice('tshirt', ['T-shirt', 'T-shirt'], 'en'), null);
+  assert.deepEqual(matchChoice('t shirt', ['t', 'shirt', 'T-shirt'], 'en'), [2]);
+  assert.equal(matchBank('re sign', ['re-sign'], 'en'), null);
+  assert.equal(matchBank('resign', ['re-sign'], 'en'), null);
+  for (const [draft, tile, lang] of [
+    ['recover', 're-cover', 'en'], ['resigned', 're-signed', 'en-GB'], ['coop', 'co-op', 'en'],
+    ['peut être', 'peut-être', 'fr'], ['12', '1-2'], ['1 2', '1-2'], ['3', '-3'],
+    ['motherinl aw', 'mother-in-law'], ['mother in, law', 'mother-in-law'],
+    ['e mail', 'e--mail'], ['e mail', 'email'], ['email', 'e mail'], ['email', 'e - mail'],
+    ['email', 'é-mail'], ['co oper ate', 'co-operate']
+  ]) {
+    assert.equal(matchBank(draft, [tile], lang || 'en'), null, draft);
+    assert.deepEqual(draftTiles(draft, [tile], lang || 'en'), [], draft);
+  }
+  assert.deepEqual(matchBank('abc', ['ab-c', 'a-b'], 'en'), [0]);
+  assert.equal(matchBank('abc', ['ab-c', 'a-bc'], 'en'), null);
+  assert.equal(matchChoice('abc', ['ab-c', 'a-bc'], 'en'), null);
+  assert.deepEqual(matchBank('tshirt', ['T-shirt'], 'it'), [0]);
+  assert.equal(matchBank('tshirt', ['T-shirt'], ''), null);
 });
 
 test('accepts compact scripts while protecting adjacent Latin tokens', () => {

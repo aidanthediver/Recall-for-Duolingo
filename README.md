@@ -41,7 +41,9 @@ Open Recall from your browser’s extensions menu. All settings start on except 
 
 ### Answer matching
 
-Recall accepts **OK** and **okay** in English. Each option below works independently.
+For hyphenated words in any answer language, type the hyphen, use a space, or join the parts. ‘T-shirt’, ‘t shirt’, and ‘tshirt’ can all select **T-shirt**. Exact matches take priority. Recall keeps number ranges and known differences in meaning, such as **re-sign** and **resign**, distinct.
+
+Recall also accepts **OK** and **okay** in English. Each option below works independently.
 
 | Setting | What Recall can match |
 | --- | --- |
