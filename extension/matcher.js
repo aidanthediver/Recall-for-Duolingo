@@ -1461,7 +1461,7 @@
     return hit.index === 0 || end === parts.length;
   }
 
-  function readDescription(text, code) {
+  function readDescription(text, code, reply) {
     const table = descriptorTable(code);
     if (!table) return null;
     const parts = tokens(lower(normalise(text), code), true);
@@ -1473,7 +1473,8 @@
     const alone = reading.found[0].length === parts.length;
     if (!alone) {
       const blocked = descriptionModifiers[code]?.split(' ') || [];
-      if (parts.some(w => modifiers.get(code)?.has(w) || blocked.includes(w)) ||
+      const clause = reply ? parts.slice(1) : parts;
+      if (clause.some(w => modifiers.get(code)?.has(w) || blocked.includes(w)) ||
           /n't|(?:^|[^\p{L}])n'|[没沒无無不非]|ない|ません|않|아니|ไม่|หรือ/iu.test(normalise(text))) return null;
     }
     for (const hit of reading.found) {
@@ -1494,7 +1495,7 @@
       if (code === 'en' && hit.form === 'little' && parts[hit.index - 1] === 'a') return null;
       entries.set(hit.sense.family, hit);
     }
-    return { entries, parts, alone, head };
+    return { entries, parts, alone, head, reply };
   }
 
   // Protect near spellings independently of the auto-correction setting.
@@ -1527,7 +1528,7 @@
     });
   }
 
-  // For two errors, require a single subject and a single description.
+  // Require a single subject and a single description.
   // Read the whole noun independently of adjective order and tile boundaries.
   function describedNoun(reading, code) {
     const lex = lexicon(languageKey(code));
@@ -1535,6 +1536,7 @@
     const hit = reading.entries.values().next().value;
     const words = reading.parts.slice();
     words.splice(hit.index, hit.length);
+    if (reading.reply) words.shift();
     const link = linkingVerbs[code]?.split(' ') || [];
     if (/^zh/.test(code)) link.push('是', '很');
     if (code === 'ja') link.push('は', 'が');
@@ -1574,11 +1576,24 @@
     return null;
   }
 
+  // A matching introductory “No,” is a reply. Without the second comma,
+  // require an article so “no dress” still counts as negation.
+  function sharedReply(prompt, draft, code) {
+    const opening = /^no\s*[,،，]\s*\p{L}/iu;
+    if (!opening.test(normalise(prompt))) return false;
+    const answer = lower(normalise(draft), code);
+    if (opening.test(answer)) return true;
+    const [first, second] = answer.split(' ', 2);
+    return first === 'no' && articles[code]?.split(' ').includes(second);
+  }
+
   function descriptionMatch(prompt, draft, labels, source, lang, strict) {
     const code = replyProfile(lang);
     if (!strict && !wording[code]) return null;
     if (/[?？؟\p{N}]/u.test(prompt + draft)) return null;
-    const description = readDescription(strict ? joinCompound(draft, lexicon(languageKey(lang))) : draft, code);
+    // Keep the reply in the tile trial and check both clauses for negation.
+    const reply = strict && sharedReply(prompt, draft, code);
+    const description = readDescription(strict ? joinCompound(draft, lexicon(languageKey(lang))) : draft, code, reply);
     if (!description) return null;
     let origin = replyProfile(source);
     let question;
@@ -1586,7 +1601,7 @@
       // Several languages share standalone terms such as “grande”.
       // Accept a shared reading only if every interpretation agrees.
       for (const key of descriptionLanguages) {
-        const candidate = readDescription(prompt, key);
+        const candidate = readDescription(prompt, key, reply);
         if (!candidate) continue;
         if (key === code || (question && (!question.alone || !candidate.alone ||
             question.entries.values().next().value.sense !== candidate.entries.values().next().value.sense))) return null;
@@ -1594,7 +1609,7 @@
         question = candidate;
       }
     } else if (origin && origin !== code) {
-      question = readDescription(strict ? joinCompound(prompt, lexicon(languageKey(source))) : prompt, origin);
+      question = readDescription(strict ? joinCompound(prompt, lexicon(languageKey(source))) : prompt, origin, reply);
     }
     if (!question || question.alone !== description.alone ||
         question.entries.size !== description.entries.size) return null;
@@ -1602,7 +1617,8 @@
     // between languages. Require exactly one differing descriptor in strict mode.
     const differences = [];
     for (const [family, term] of description.entries) {
-      const cue = question.entries.get(family);
+      const cue = strict && question.entries.size === 1
+        ? question.entries.values().next().value : question.entries.get(family);
       if (!cue) return null;
       if (cue.sense !== term.sense) differences.push([cue, term]);
     }
@@ -1612,16 +1628,23 @@
 
     const target = strict && lexicon(languageKey(lang));
     const bank = labels.map(label => tokens(lower(joinCompound(normalise(label), target), code), true));
-    if (strict && !question.alone) {
-      const pair = pairedContrast(question, description, origin, code, cue, answer, labels, bank);
-      if (pair) return pair;
-    }
-    if (question.head !== description.head) return null;
-    // A single description error requires matching nouns.
-    if (!question.alone && lexicon(origin) && lexicon(code)) {
-      const nouns = (text, key) => analyse(text, lexicon(key)).found
-        .filter(item => !descriptorTable(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
-      if (nouns(prompt, origin) !== nouns(draft, code)) return null;
+    if (!question.alone && cue.sense.family !== answer.sense.family) {
+      // Across categories (e.g. price and colour), require a single
+      // description of the same recognised subject in both languages.
+      const subject = describedNoun(question, origin);
+      if (!subject || subject.sense !== describedNoun(description, code)?.sense) return null;
+    } else {
+      if (strict && !question.alone) {
+        const pair = pairedContrast(question, description, origin, code, cue, answer, labels, bank);
+        if (pair) return pair;
+      }
+      if (question.head !== description.head) return null;
+      // A single description error requires matching nouns.
+      if (!question.alone && lexicon(origin) && lexicon(code)) {
+        const nouns = (text, key) => analyse(text, lexicon(key)).found
+          .filter(item => !descriptorTable(key).forms.has(item.form)).map(item => item.sense).sort().join(' ');
+        if (nouns(prompt, origin) !== nouns(draft, code)) return null;
+      }
     }
 
     const table = descriptorTable(code);

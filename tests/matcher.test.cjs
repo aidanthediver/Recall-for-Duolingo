@@ -1250,6 +1250,69 @@ test('strict practice distinguishes big from small in every translation directio
   assert.equal(checked.size, 2162);
 });
 
+test('strict practice compares price with colour in every translation direction', () => {
+  const { languages } = require('../extension/hints.js');
+  const { meaningGroups: { price, colour } } = require('../extension/matcher.js');
+  let count = 0;
+  for (const source of languages) {
+    const prompt = price[source][0].split('|')[0];
+    for (const target of languages) {
+      if (source === target) continue;
+      const expected = price[target][0].split('|')[0];
+      const yellow = colour[target][3].split('|')[0];
+      const pair = source + '/' + target;
+      assert.equal(wrongMeaning(prompt, yellow, [expected], target, source), true, pair);
+      assert.equal(wrongMeaning(prompt, yellow, [expected, yellow], target, source), false, pair);
+      count++;
+    }
+  }
+  assert.equal(count, 2162);
+});
+
+test('strict practice distinguishes a leading reply from a negated price or colour', () => {
+  const prompt = 'No, il vestito è caro!';
+  const draft = 'no the dress is yellow';
+  const bank = ['No', 'the', 'dress', 'is', 'expensive'];
+  for (const tag of ['it-IT', '']) {
+    assert.equal(mistakeTile(prompt, draft, bank, 'en-GB', tag), 1);
+    assert.equal(wordSense(prompt, draft, bank, 'en', tag), null);
+    assert.equal(wrongMeaning(prompt, 'No, the dress is yellow!', ['No', 'the dress', 'is expensive'], 'en', tag), true);
+    for (const term of ['expensive', 'pricey', 'expensvie', 'eexpensive', 'yelow', 'unusual', 'yellow or blue']) {
+      assert.equal(wrongMeaning(prompt, 'no the dress is ' + term, bank, 'en', tag), false, term);
+    }
+    for (const labels of [bank.slice(1), bank.slice(0, -1), [...bank, 'yellow'], ['No', 'the dress', 'is dear']]) {
+      assert.equal(wrongMeaning(prompt, draft, labels, 'en', tag), false, labels.join(' '));
+    }
+    assert.equal(wrongMeaning(prompt, 'No dress is yellow', bank, 'en', tag), false);
+    assert.equal(wrongMeaning(prompt, 'No, the dress is not yellow', [...bank, 'not'], 'en', tag), false);
+    assert.equal(wrongMeaning('No, il vestito non è caro.', draft, bank, 'en', tag), false);
+    assert.equal(wrongMeaning('Il vestito è caro.', draft, bank, 'en', tag), false);
+  }
+  assert.equal(wrongMeaning(prompt, draft, bank, 'en', 'es'), false);
+  assert.equal(wrongMeaning('No, il vestito è bianco.', 'Non, la robe est noire',
+    ['Non', 'la', 'robe', 'est', 'blanche'], 'fr', 'it'), true);
+});
+
+test('a change of category needs a shared subject and a complete tile match', () => {
+  for (const [source, target, prompt, draft, bank] of [
+    ['it', 'en', 'Il vestito è caro.', 'The dress is cheap', ['the dress', 'is', 'expensive']],
+    ['it', 'en', 'Il vestito è giallo.', 'The dress is expensive', ['the', 'dress is', 'yellow']],
+    ['en', 'it', 'No, the dress is expensive!', 'No il vestito è giallo', ['No', 'il vestito', 'è', 'caro']],
+    ['fr', 'es', 'Le livre est cher.', 'El libro es rojo', ['El', 'libro', 'es', 'caro']],
+    ['es', 'fr', 'El libro es pequeño.', 'Le livre est cher', ['Le livre', 'est', 'petit']],
+    ['en', 'es', 'The dog is slow.', 'El perro es pequeño', ['El perro', 'es lento']],
+    ['en', 'zh', 'The dress is expensive.', '连衣裙很黄', ['连衣裙', '很', '贵']]
+  ]) {
+    assert.equal(wrongMeaning(prompt, draft, bank, target, source), true, draft);
+    assert.equal(wordSense(prompt, draft, bank, target, source), null, draft);
+  }
+  const bank = ['the', 'dress', 'is', 'expensive'];
+  for (const prompt of ['Il libro è caro.', 'Il vestito è caro?', 'Il vestito è grande e caro.', 'Caro amico']) {
+    assert.equal(wrongMeaning(prompt, 'the dress is yellow', bank, 'en', 'it'), false, prompt);
+  }
+  assert.equal(wrongMeaning('expensive', 'saor', ['daor'], 'ga', 'en'), false);
+});
+
 test('strict practice protects equivalent forms and spelling slips across meaning groups', () => {
   const { meaningGroups } = require('../extension/matcher.js');
   // Check each variant once against a different language. An empty cell

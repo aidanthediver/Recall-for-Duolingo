@@ -621,6 +621,71 @@
   });
   for (const forms of Object.values(size)) Object.freeze(forms);
 
+  // Expensive, inexpensive. Keep expressions such as “bon marché” together.
+  const price = Object.freeze({
+    'zh-Hant': ['昂貴|貴', '便宜|廉價'],
+    ar: ['غالي|غالية|غالٍ|غال|باهظ|باهظة', 'رخيص|رخيصة'],
+    bn: ['দামি|দামী', 'সস্তা'],
+    ca: ['car|cara|cars|cares', 'barat|barata|barats|barates'],
+    cs: ['drahý|drahá|drahé|drahou', 'levný|levná|levné|levnou'],
+    cy: ['drud|ddrud', 'rhad|rad'],
+    da: ['dyr|dyrt|dyre', 'billig|billigt|billige'],
+    de: ['teuer|teure|teures|teuren|teurem', 'billig|billige|billiges|billigen|billigem|günstig|preiswert'],
+    el: [
+      'ακριβός|ακριβή|ακριβό|ακριβοί|ακριβές|ακριβά',
+      'φθηνός|φθηνή|φθηνό|φθηνοί|φθηνές|φθηνά|φτηνός|φτηνή|φτηνό|φτηνοί|φτηνές|φτηνά'
+    ],
+    en: ['expensive|pricey|pricy|costly', 'cheap|inexpensive'],
+    eo: ['multekosta|multekostaj|multekostan|multekostajn', 'malmultekosta|malmultekostaj|malmultekostan|malmultekostajn'],
+    es: ['caro|cara|caros|caras|costoso|costosa|costosos|costosas', 'barato|barata|baratos|baratas'],
+    et: ['kallis|kallid|kallist|kalli', 'odav|odavad|odavat|odava'],
+    fi: [
+      'kallis|kalliit|kallista|kalliin|kalliita',
+      'halpa|halvat|halpaa|halvan|halpoja|edullinen|edulliset|edullista|edullisia'
+    ],
+    fr: ['cher|chère|chers|chères|coûteux|coûteuse|coûteuses', 'bon marché|peu cher|peu chère|peu chers|peu chères'],
+    ga: ['daor|dhaor|daora|dhaora', 'saor|shaor|saora|shaora'],
+    gd: ['daor|dhaor|daora|dhaora', 'saor|shaor|saora|shaora'],
+    haw: ['pipiʻi', 'makepono'],
+    he: ['יקר|יקרה|יקרים|יקרות', 'זול|זולה|זולים|זולות'],
+    hi: ['महँगा|महँगी|महँगे|महंगा|महंगी|महंगे', 'सस्ता|सस्ती|सस्ते'],
+    hr: ['skup|skupi|skupa|skupo|skupe|skupu', 'jeftin|jeftini|jeftina|jeftino|jeftine|jeftinu'],
+    hu: ['drága|drágák|drágát', 'olcsó|olcsók|olcsót'],
+    id: ['mahal', 'murah'],
+    is: ['dýr|dýrt|dýrir|dýrar|dýri|dýra|dýru', 'ódýr|ódýrt|ódýrir|ódýrar|ódýri|ódýra|ódýru'],
+    it: [
+      'caro|cara|cari|care|costoso|costosa|costosi|costose',
+      'economico|economica|economici|economiche|a buon mercato|poco costoso|poco costosa|poco costosi|poco costose'
+    ],
+    ja: ['高価|高価な|高い|たかい', '安い|やすい|安価|安価な'],
+    ko: ['비싸다|비싼|비싸요|비쌉니다|비싸', '싸다|싼|싸요|쌉니다|싸|저렴하다|저렴한|저렴해요|저렴합니다'],
+    lt: ['brangus|brangi|brangūs|brangios|brangų|brangią', 'pigus|pigi|pigūs|pigios|pigų|pigią'],
+    lv: ['dārgs|dārga|dārgi|dārgas|dārgu', 'lēts|lēta|lēti|lētas|lētu'],
+    mi: ['nui te utu', 'iti te utu'],
+    ms: ['mahal', 'murah'],
+    nb: ['dyr|dyrt|dyre', 'billig|billige'],
+    nl: ['duur|dure', 'goedkoop|goedkope'],
+    nn: ['dyr|dyrt|dyre', 'billeg|billege'],
+    no: ['dyr|dyrt|dyre', 'billig|billige'],
+    pl: ['drogi|droga|drogie|drogą', 'tani|tania|tanie|tanią'],
+    pt: ['caro|cara|caros|caras', 'barato|barata|baratos|baratas'],
+    ro: ['scump|scumpă|scumpi|scumpe', 'ieftin|ieftină|ieftini|ieftine'],
+    ru: [
+      'дорогой|дорогая|дорогое|дорогие|дорогую|дорого',
+      'дешёвый|дешёвая|дешёвое|дешёвые|дешёвую|дёшево|дешевый|дешевая|дешевое|дешевые|дешевую|дешево|' +
+      'недорогой|недорогая|недорогое|недорогие|недорогую|недорого'
+    ],
+    sk: ['drahý|drahá|drahé|drahú', 'lacný|lacná|lacné|lacnú'],
+    sl: ['drag|dragi|draga|drago|drage', 'poceni'],
+    sv: ['dyr|dyrt|dyra', 'billig|billigt|billiga'],
+    th: ['แพง|ราคาแพง', 'ราคาถูก|ถูก'],
+    tr: ['pahalı', 'ucuz'],
+    uk: ['дорогий|дорога|дороге|дорогі|дорогу|дорого', 'дешевий|дешева|дешеве|дешеві|дешеву|дешево'],
+    vi: ['đắt|mắc|đắt tiền', 'rẻ|rẻ tiền'],
+    zh: ['昂贵|贵', '便宜|廉价']
+  });
+  for (const forms of Object.values(price)) Object.freeze(forms);
+
   // Hot, cold, fast, slow, open, closed.
   const contrasts = Object.freeze({
     'zh-Hant': ['熱', '冷', '快', '慢', '開|開著', '關|關著'],
@@ -766,7 +831,7 @@
   const pair = start => Object.freeze(Object.fromEntries(Object.entries(contrasts)
     .map(([code, row]) => [code, Object.freeze(row.slice(start, start + 2))])));
   globalThis.RecallMeanings = Object.freeze({
-    colour: colours, size, temperature: pair(0), speed: pair(2), openness: pair(4)
+    colour: colours, size, price, temperature: pair(0), speed: pair(2), openness: pair(4)
   });
 
   for (const vocabulary of Object.values(nouns)) Object.freeze(vocabulary);

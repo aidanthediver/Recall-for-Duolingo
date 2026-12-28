@@ -67,8 +67,9 @@ Recall uses **Skip** if it finds a single, usable button. If **Skip** is absent,
 | Anche la maglietta è nera. | T-shirt or shirt | sweater |
 | Il cappello è bianco. | white | yellow |
 | Il maglione è bianco. | The sweater is white. | The sweater is black. / The T-shirt is black. |
+| No, il vestito è caro! | No, the dress is expensive! | No, the dress is yellow! |
 
-Recall’s local vocabulary covers [selected nouns](extension/vocabulary.js) in 32 languages. All 47 profiles check contrasts in colour, size, temperature, speed, and whether something is open or closed. For example, **large** can mean **big**, while **small** means the opposite.
+Recall’s local vocabulary covers [selected nouns](extension/vocabulary.js) in 32 languages. All 47 profiles check colour, price, size, temperature, speed, and whether something is open or closed. To penalise a change of category, such as price to colour, Recall needs an isolated term or the same recognised subject. The rest of the answer must fit the tiles.
 
 ## Personalised hints
 
