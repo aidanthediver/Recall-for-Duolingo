@@ -64,7 +64,7 @@ button {
   cursor: pointer;
 }
 button:enabled:hover, .group label:has(input:enabled):hover { background: var(--hover) }
-button:disabled, input:disabled { cursor: default; opacity: .55 }
+button:disabled, input:disabled, select:disabled { cursor: default; opacity: .55 }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
 button:focus-visible { outline-offset: -3px }
 nav { background: var(--rail); height: 44px; border-radius: 14px; padding: 4px; flex: none }
@@ -100,8 +100,8 @@ h2 {
   padding: 0 13px;
 }
 label { font-weight: 650; cursor: pointer; justify-content: space-between; gap: 14px }
-.group label { padding: 8px 13px; min-height: 43px; border-radius: 12px; margin: 0 -13px; position: relative }
-.group label + label::before {
+.group > label { padding: 8px 13px; min-height: 43px; border-radius: 12px; margin: 0 -13px; position: relative }
+.group > label + label::before {
   content: "";
   position: absolute;
   top: 0;
@@ -110,6 +110,28 @@ label { font-weight: 650; cursor: pointer; justify-content: space-between; gap: 
   border-top: 1px solid var(--line);
 }
 small { display: block; font-weight: 450; margin-top: 2px }
+#typing h2 { margin-block: 10px 4px }
+#typing .group > label { min-height: 36px; padding-block: 6px }
+.accent-options {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.accent-options label { flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px }
+select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background-color: var(--page);
+  font: inherit;
+  cursor: pointer;
+}
+select:enabled:hover { border-color: var(--on) }
+#accent-help { margin: 4px 0 7px }
 .note { margin: 10px 3px 0 }
 strong { color: var(--warn); font-weight: 650 }
 #paused { font-size: 12px; color: var(--muted); font-weight: 500 }

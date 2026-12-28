@@ -2,7 +2,7 @@
 
 (async () => {
   const defaults = {
-    enabled: true, native: true, syncDrafts: true, accents: true,
+    enabled: true, native: true, syncDrafts: true, accents: true, accentKey: '`', accentSize: 32,
     translations: true, guided: true, choices: true,
     contractions: true, typos: true, grammar: true, synonyms: true,
     learning: false, strict: false, hints: true, personalised: false
@@ -186,6 +186,17 @@
 
   try {
     const values = await chrome.storage.local.get({ ...defaults, edits: [], hintModel: [] });
+    function showSetting(key, value) {
+      const control = byId(key);
+      const fallback = defaults[key];
+      if (typeof value !== typeof fallback ||
+          (control.options && !Array.from(control.options).some(option => option.value === String(value)))) {
+        value = fallback;
+      }
+      values[key] = value;
+      if (control.options) control.value = String(value);
+      else control.checked = value;
+    }
     showHistory(values.hintModel);
     clearHints.disabled = false;
     clearHints.addEventListener('click', clearHistory);
@@ -193,13 +204,17 @@
     byId('forget-all').addEventListener('click', () => forget());
     for (const key of Object.keys(defaults)) {
       const control = byId(key);
-      control.checked = values[key];
+      showSetting(key, values[key]);
       control.disabled = false;
       control.addEventListener('change', async () => {
         const focused = document.activeElement === control;
+        const next = control.options ? control.value : control.checked;
+        const value = key === 'accentSize' ? Number(next) : next;
+        const previous = values[key];
         control.disabled = true;
         try {
-          await chrome.storage.local.set({ [key]: control.checked });
+          await chrome.storage.local.set({ [key]: value });
+          if (values[key] === previous) values[key] = value;
           if (key === 'hints' && !control.checked) {
             notify('Hints and pattern learning paused. Strict practice and saved corrections are unchanged.');
           } else if (key === 'personalised' && !control.checked) {
@@ -208,7 +223,8 @@
             notify('Setting saved in this browser profile.');
           }
         } catch {
-          control.checked = !control.checked;
+          // Another popup may have changed the setting during this write.
+          showSetting(key, values[key]);
           notify('Could not save this setting. Please try again.', { persistent: true });
         } finally {
           control.disabled = false;
@@ -223,7 +239,7 @@
       if (changes.edits) renderEdits(changes.edits.newValue);
       if (changes.hintModel) showHistory(changes.hintModel.newValue);
       for (const key of Object.keys(defaults)) {
-        if (changes[key]) byId(key).checked = changes[key].newValue ?? defaults[key];
+        if (changes[key]) showSetting(key, changes[key].newValue);
       }
       if (changes.hints) showHintSettings();
     });

@@ -34,9 +34,17 @@ Recall hides choices until it identifies the exercise, immediately reveals exclu
 
 Open Recall from your browser’s extensions menu. Switch tabs with a click or the arrow keys. **Type from memory** turns Recall on or off from any tab. All settings start on except **Strict vocabulary practice**, **Learn from corrections**, and **Personalised hints**.
 
-- **Typing** lets you choose exercise types, prefer Duolingo’s keyboard, and show accent keys. Hold **Shift** for capitals. **Keep answers when switching** transfers drafts on supported translations, including Duolingo’s own keyboard.
+- **Typing** lets you choose exercise types, prefer Duolingo’s keyboard, and customise accents. **Keep answers when switching** transfers drafts on supported translations, including Duolingo’s own keyboard.
 - **Matching** controls which variations Recall accepts and when strict practice applies.
 - **Learning** manages corrections and hints. **Word hints** can flag a word after **Check**. When unsure, Recall gives a general prompt. Turning hints off pauses personalisation without deleting history. Strict practice and saved corrections work independently.
+
+### Type accents
+
+Press the **backtick** (`` ` ``) after a letter to cycle through its forms. In Italian, **e → è → é → e**. Capitals stay capitalised. In **Typing → Accent shortcut**, choose another key, such as **F2**, or **Off**. Use F2 if your keyboard already uses the backtick to compose accents.
+
+The shortcut follows the answer language in Recall and Duolingo’s own text boxes. It uses [local layouts](extension/accents.js) and recognised accent rows. English answers, unsupported letters, and active input methods keep their usual behaviour.
+
+**Button size** adjusts both rows from 28 to 48 px (default 32 px). Keys wrap within the answer width. Scroll vertically or use **Tab** for extra rows. **Shift** + click inserts capitals on Recall’s buttons. Hiding them keeps the shortcut available.
 
 ### Answer matching
 

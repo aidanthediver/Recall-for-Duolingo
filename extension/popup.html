@@ -34,17 +34,45 @@
       <h2>Keyboard</h2>
       <div class="group">
         <label>
-          <span>Prefer Duolingo’s keyboard<small>Use the built-in text box when available.</small></span>
+          Prefer Duolingo’s keyboard
           <input type="checkbox" id="native" role="switch" checked disabled>
         </label>
         <label>
-          <span>Accent keys<small>Show shortcuts for supported languages.</small></span>
-          <input type="checkbox" id="accents" role="switch" checked disabled>
-        </label>
-        <label>
-          <span>Keep answers when switching<small>Carry your draft between typing and tiles.</small></span>
+          Keep answers when switching
           <input type="checkbox" id="syncDrafts" role="switch" checked disabled>
         </label>
+        <label>
+          Show Recall’s accent buttons
+          <input type="checkbox" id="accents" role="switch" checked disabled>
+        </label>
+        <div class="accent-options">
+          <label>
+            Accent shortcut
+            <select id="accentKey" aria-describedby="accent-help" disabled>
+              <option value="`">` Backtick</option>
+              <option value="\">\ Backslash</option>
+              <option value="[">[ Left bracket</option>
+              <option value="]">] Right bracket</option>
+              <option value=";">; Semicolon</option>
+              <option value="/">/ Slash</option>
+              <option value="=">= Equals</option>
+              <option value="F2">F2</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label>
+            Button size
+            <select id="accentSize" aria-describedby="accent-help" disabled>
+              <option value="28">28 px</option>
+              <option value="32" selected>32 px</option>
+              <option value="36">36 px</option>
+              <option value="40">40 px</option>
+              <option value="44">44 px</option>
+              <option value="48">48 px</option>
+            </select>
+          </label>
+        </div>
+        <small id="accent-help">Both settings apply in Recall and Duolingo. Press the shortcut after a letter to cycle accents (e → è → é).</small>
       </div>
       <h2>Exercise types</h2>
       <div class="group">

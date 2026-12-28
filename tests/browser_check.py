@@ -252,6 +252,71 @@ def compare_switches(request, session):
     print('Both mode switches match the offline reference pixel for pixel')
 
 
+def set_accent_option(evaluate, wait, name, value):
+    evaluate(f"""(() => {{
+        const control = document.getElementById('{name}');
+        if (control.disabled) throw Error('Disabled {name} setting');
+        control.value = {json.dumps(str(value))};
+        control.dispatchEvent(new Event('change', {{bubbles: true}}));
+    }})()""")
+    wait(f"""chrome.storage.local.get('{name}').then(data =>
+        data.{name} === {json.dumps(value)} && !document.getElementById('{name}').disabled)""")
+
+
+def check_native_accents(request, session, evaluate, wait):
+    # Recall's own buttons are hidden in this profile. Native keys and
+    # the chosen shortcut should still work in the focused answer field.
+    def check_row(size):
+        wait(f"""fixture.row.lastElementChild.getBoundingClientRect().width === {size} &&
+            fixture.row.getBoundingClientRect().width === fixture.field.getBoundingClientRect().width""")
+        if not evaluate("""(() => {
+            const {field, row} = fixture;
+            const {left, right} = field.getBoundingClientRect();
+            if (row.scrollWidth > row.clientWidth || row.firstElementChild.offsetTop ===
+                row.lastElementChild.offsetTop) return false;
+            return [...row.children].every(button => {
+                button.scrollIntoView({block: 'nearest'});
+                const b = button.getBoundingClientRect();
+                return b.left >= left && b.right <= right && button.contains(
+                    document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+            });
+        })()"""):
+            raise SystemExit(f'Native {size} px accent buttons overflowed or were unreachable')
+
+    def press(key, expected, edits):
+        code, number = ('F2', 113) if key == 'F2' else ('Backquote', 192)
+        request('Input.dispatchKeyEvent', session, type='keyDown', key=key, code=code,
+                windowsVirtualKeyCode=number, text=key if len(key) == 1 else '')
+        request('Input.dispatchKeyEvent', session, type='keyUp', key=key, code=code, windowsVirtualKeyCode=number)
+        state = evaluate("""[fixture.field.value, fixture.field.selectionStart, fixture.field.selectionEnd,
+            fixture.edits, document.activeElement === fixture.field]""")
+        caret = len('il mercato ' + expected)
+        if state != [f'il mercato {expected} qui', caret, caret, edits, True]:
+            raise SystemExit(f'Unexpected native accent edit after {key}: {state}')
+
+    check_row(48)
+    # Force six rows without remounting the field. All eleven buttons must
+    # remain reachable even though only part of the row group fits at once.
+    evaluate("fixture.field.style.width = '126px'")
+    check_row(48)
+    if not evaluate("fixture.row.scrollHeight > fixture.row.clientHeight && fixture.row.scrollTop > 0"):
+        raise SystemExit('The narrow native accent row did not provide bounded scrolling')
+    evaluate("fixture.field.style.width = '210px'")
+    evaluate("fixture.field.focus(); fixture.field.setSelectionRange(12, 12)")
+    press('F2', 'è', 1)
+    set_accent_option(evaluate, wait, 'accentSize', 28)
+    check_row(28)
+    set_accent_option(evaluate, wait, 'accentKey', '`')
+    press('F2', 'è', 1)
+    press('`', 'é', 2)
+    press('`', 'e', 3)
+    set_accent_option(evaluate, wait, 'accentKey', 'off')
+    press('`', 'e`', 4)
+    set_accent_option(evaluate, wait, 'accentKey', '`')
+    set_accent_option(evaluate, wait, 'accentSize', 32)
+    print('Native accent keys wrapped, resized, and respected the saved shortcut and Off setting')
+
+
 def check_exercise_settings(request, session, evaluate, wait):
     # Run the installed scripts against a synthetic exercise in this temporary
     # extension page. The popup and exercise share Chrome's real local storage.
@@ -321,19 +386,29 @@ def check_exercise_settings(request, session, evaluate, wait):
     evaluate("""(() => {
         const bank = fixture.bank;
         const root = bank.parentElement;
-        const field = document.createElement('textarea');
-        field.value = 'il mercato';
+        const field = fixture.field = document.createElement('textarea');
+        field.lang = 'it';
+        field.style.width = '210px';
+        field.value = 'il mercato e qui';
+        root.querySelector('[data-test="hint-sentence"]').lang = 'en';
+        const row = fixture.row = document.createElement('div');
+        for (const letter of '↑àáèéìíòóùú') row.append(fixture.make('button', '', letter));
+        fixture.edits = 0;
+        root.addEventListener('input', event => {
+            if (event.target === field) fixture.edits++;
+        });
         const toggle = document.createElement('button');
         toggle.dataset.test = 'player-toggle-word-bank';
-        toggle.onclick = () => { field.remove(); root.append(bank); };
+        toggle.onclick = () => { field.remove(); row.remove(); root.append(bank); };
         bank.addEventListener('click', () => { fixture.picked = true; });
         bank.remove();
-        root.append(field, toggle);
+        root.append(field, row, toggle);
         fixture.toggle = toggle;
     })()""")
     evaluate("document.querySelector('#translations').click()")
     wait("!document.querySelector('#translations').disabled")
-    evaluate("fixture.toggle.click()")
+    check_native_accents(request, session, evaluate, wait)
+    evaluate("fixture.field.value = 'il mercato'; fixture.toggle.click()")
     wait("fixture.bank.isConnected && !fixture.host")
     if evaluate("!!fixture.picked"):
         raise SystemExit('A disabled draft transfer still clicked a tile')
@@ -740,6 +815,12 @@ def check_popup(request, folder, profile):
         el => [el.id, el.checked]))""")
     if settings != defaults or evaluate('chrome.storage.local.get(null)') != {}:
         raise SystemExit('Expected default controls and empty local storage')
+    accents = """['accentKey', 'accentSize'].map(id => {
+        const el = document.getElementById(id);
+        return el.checkVisibility() && !el.disabled ? el.value : null;
+    })"""
+    if evaluate(accents) != ['`', '32']:
+        raise SystemExit('Unexpected initial accent shortcut or button size')
     if not evaluate("document.querySelector('#saved').hidden && !document.querySelector('#edits li')"):
         raise SystemExit('Unexpected saved correction in a fresh profile')
     if not evaluate("document.querySelector('#clear-hints').hidden"):
@@ -777,6 +858,8 @@ def check_popup(request, folder, profile):
     wait(tip)
     if popup_layout() != layout:
         raise SystemExit('Restoring the tip changed the popup layout')
+    set_accent_option(evaluate, wait, 'accentKey', 'F2')
+    set_accent_option(evaluate, wait, 'accentSize', 48)
     for name in ('typing', 'matching'):
         select_tab(name)
         for key in panels[name]:
@@ -796,6 +879,8 @@ def check_popup(request, folder, profile):
         raise SystemExit('Exercise, draft, or matching preferences did not persist')
     if not evaluate(restored):
         raise SystemExit('Reopening the popup did not restore the saved preferences')
+    if evaluate(accents) != ['F2', '48']:
+        raise SystemExit('Reopening the popup did not restore the accent controls')
     check_tab('typing')
     select_tab('matching')
     select_tab('learning')

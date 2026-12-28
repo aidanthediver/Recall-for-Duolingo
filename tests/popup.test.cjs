@@ -32,6 +32,10 @@ async function openPopup(fail, initial = {}) {
     assert.ok(source('popup.html').includes('id="' + key + '"'));
     controls[key] = element();
   }
+  for (const [, key, contents] of source('popup.html').matchAll(/<select id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    controls[key] = element();
+    controls[key].options = Array.from(contents.matchAll(/<option value="([^"]+)"/g), match => ({ value: match[1] }));
+  }
   for (const id of ['typing', 'matching', 'learning']) {
     controls.tip.append(element());
     controls['tab-' + id]['aria-controls'] = id === 'learning' ? 'learning-panel' : id;
@@ -63,6 +67,60 @@ test('toolbar loads saved preferences and saves only the changed setting', async
   await controls.accents.change();
   assert.deepEqual(writes, [{ accents: false }]);
   assert.equal(controls.accents.disabled, false);
+});
+
+test('the accent shortcut and button size persist independently of button visibility', async () => {
+  const { controls, writes, values } = await openPopup(false, { accents: false });
+  const { accentKey, accentSize } = controls;
+  assert.equal(accentKey.value, '`');
+  assert.equal(accentSize.value, '32');
+  assert.equal(accentKey.disabled, false);
+  assert.equal(accentSize.disabled, false);
+  assert.deepEqual(accentKey.options.map(o => o.value), ['`', '\\', '[', ']', ';', '/', '=', 'F2', 'off']);
+  assert.deepEqual(accentSize.options.map(o => Number(o.value)), [28, 32, 36, 40, 44, 48]);
+  assert.deepEqual(writes, []);
+  accentKey.value = 'F2';
+  accentSize.value = '48';
+  await Promise.all([accentKey.change(), accentSize.change()]);
+  assert.deepEqual(writes, [{ accentKey: 'F2' }, { accentSize: 48 }]);
+  const reopened = await openPopup(false, values);
+  assert.equal(reopened.controls.accentKey.value, 'F2');
+  assert.equal(reopened.controls.accentSize.value, '48');
+  assert.equal(reopened.controls.accents.checked, false);
+  reopened.controls.accentKey.value = 'off';
+  await reopened.controls.accentKey.change();
+  assert.deepEqual(reopened.writes, [{ accentKey: 'off' }]);
+});
+
+test('the popup follows local accent changes and ignores invalid or removed preferences', async () => {
+  const { controls, writes, changed } = await openPopup(false, { accentKey: 'Enter', accentSize: 400 });
+  assert.equal(controls.accentKey.value, '`');
+  assert.equal(controls.accentSize.value, '32');
+  const external = { accentKey: { newValue: '\\' }, accentSize: { newValue: 28 } };
+  changed(external, 'sync');
+  assert.equal(controls.accentKey.value, '`');
+  changed(external, 'local');
+  assert.equal(controls.accentKey.value, '\\');
+  assert.equal(controls.accentSize.value, '28');
+  changed({ accentKey: {}, accentSize: { newValue: '40' } }, 'local');
+  assert.equal(controls.accentKey.value, '`');
+  assert.equal(controls.accentSize.value, '32');
+  assert.deepEqual(writes, []);
+});
+
+test('failed accent changes restore the most recent stored choice', async () => {
+  const { controls, writes, changed } = await openPopup(true, { accentKey: '/', accentSize: 36 });
+  controls.accentKey.value = 'off';
+  controls.accentSize.value = '44';
+  const saving = Promise.all([controls.accentKey.change(), controls.accentSize.change()]);
+  changed({ accentSize: { newValue: 40 } }, 'local');
+  await saving;
+  assert.equal(controls.accentKey.value, '/');
+  assert.equal(controls.accentSize.value, '40');
+  assert.equal(controls.accentKey.disabled, false);
+  assert.equal(controls.accentSize.disabled, false);
+  assert.deepEqual(writes, []);
+  assert.match(controls.status.textContent, /Could not save/);
 });
 
 test('exercise types, draft transfers, and matching preferences default on and persist independently', async () => {

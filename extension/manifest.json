@@ -31,7 +31,7 @@
       "https://vi.duolingo.com/*", "https://zs.duolingo.com/*"
     ],
     "css": ["content.css"],
-    "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "content.js"],
+    "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "accents.js", "content.js"],
     "run_at": "document_start"
   }]
 }
