@@ -54,6 +54,8 @@ Recall also accepts **OK** and **okay** in English. Each option below works inde
 
 For ‘Il [cappello](https://dictionary.cambridge.org/dictionary/italian-english/cappello) è rosso’, ‘The cap is red’ can select ‘The hat is red’. A more specific term such as ‘beanie’ prompts a retry. For ‘il camerino’ or ‘Scusi, dov’è il camerino?’, **dressing room** and **fitting room** work in either direction.
 
+For ‘Buongiorno, dov’è la cassa?’, ‘Good morning, where is the checkout?’ can select **cash register** in one check, even across two tiles. You can leave the hint closed.
+
 ### Strict vocabulary practice
 
 **Strict practice may cost a heart.** A missing match alone never triggers a penalty. The word must change the meaning, be absent from the bank, and appear in Recall’s vocabulary. The rest of your answer must fit. Uncertain spellings remain editable.
@@ -109,7 +111,7 @@ Recall compares up to four distinct attempts with the wording you type and Duoli
 
 With **Equivalent wording** also on, hover over a prompt word or focus it with the keyboard. Recall reads only visible definitions linked to that word. It never opens them for you. Missing language labels, ambiguous alternatives, or unsupported layouts can prevent suggestions.
 
-If a definition lists **couch** and **sofa**, Recall can offer the only available tile, **sofa**, when the rest fits. Press **Check** again to confirm, or edit your answer to cancel.
+If a definition lists **couch** and **sofa**, Recall can offer **sofa** when the rest fits. If several listed meanings fit, Recall prefers the complete phrase only when it contains all the shorter alternatives as whole words. Press **Check** again to confirm, or edit your answer to cancel.
 
 After a correct grade, Recall can reuse that choice for the same prompt, direction, draft, and set of tiles, even if the buttons move. The grade confirms the submitted tiles. The words may differ in meaning elsewhere.
 

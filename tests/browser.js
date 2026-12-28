@@ -297,6 +297,29 @@
     assert(!read(), 'A challenge control was read as a definition');
   });
 
+  await check('A linked tooltip can list overlapping meanings in plain stacked rows', () => {
+    const root = make('section', 'challenge challenge-translate');
+    const line = make('p', 'hint-sentence');
+    const token = make('span', 'hint-token', 'cassa');
+    token.tabIndex = 0;
+    line.append('Buongiorno, dov’è la ', token, '?');
+    root.append(line);
+    const tip = make('div');
+    tip.id = 'checkout-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.append(...['cash register', 'register', 'checkout'].map(text => make('div', '', text)));
+    stage.replaceChildren(root, tip);
+    token.focus({ preventScroll: true });
+    const read = () => RecallDefinitions.read(root, token);
+    assert(!read(), 'An unlinked panel supplied definitions');
+    token.setAttribute('aria-describedby', tip.id);
+    const entry = read();
+    assert(entry?.term === 'cassa' && entry.meanings.join('|') === 'cash register|register|checkout',
+      'Plain rows lost a meaning or split a phrase');
+    tip.style.display = 'flex';
+    assert(!read(), 'Side-by-side text was treated as stacked translations');
+  });
+
   await check('Nested hints preserve the prompt and the original source word', () => {
     const root = make('section', 'challenge challenge-translate');
     const line = make('p', 'hint-sentence');
@@ -658,6 +681,21 @@
       await submitted(state, sample.correct);
       assert(ui()?.querySelector('textarea')?.value === draft &&
         stage.querySelector('[data-test~="blame-correct"]'), 'The accepted wording was lost');
+    });
+    await check('Checkout selects cash and register in ' + (guided ? 'guided' : 'familiar') + ' practice', async () => {
+      const sample = {
+        type: 'translate', prompt: 'Buongiorno, dov’è la cassa?',
+        items: ['register', 'where', 'morning', 'Good', 'cash', 'the', 'is'],
+        correct: 'Good morning where is the cash register'
+      };
+      const state = guided ? await guidedBank(sample, 'en') : await start(sample, englishBank);
+      const draft = 'Good morning, where is the checkout';
+      enter(draft.replace('checkout', 'cashier'), true);
+      await frame();
+      assert(!state.picks.length && !state.submissions.length, 'A cashier was treated as a checkout');
+      enter(draft, true);
+      await submitted(state, sample.correct);
+      assert(ui()?.querySelector('textarea')?.value === draft, 'The original checkout wording was lost');
     });
   }
   for (const draft of ['the t shirt', 'the tshirt']) {

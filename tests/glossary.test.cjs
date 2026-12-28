@@ -20,6 +20,51 @@ test('a linked definition can span tiles and keeps the surrounding sentence inta
   assert.equal(fit(context, 'Excuse me where are the dressing room?', bank, [group]), null);
 });
 
+test('a complete listed meaning takes precedence over a shorter one inside it', () => {
+  const lesson = { ...context, prompt: 'Buongiorno, dov’è la cassa?' };
+  const groups = [{ term: 'cassa', meanings: ['cash register', 'register', 'checkout'] }];
+  const draft = 'Good morning, where is the checkout?';
+  const bank = ['register', 'the', 'Good morning', 'where', 'is', 'cash'];
+  const change = { indices: [2, 3, 4, 1, 5, 0], from: 'checkout', to: 'cash register', term: 'cassa' };
+  assert.deepEqual(fit(lesson, draft, bank, groups), change);
+  assert.deepEqual(fit(lesson, draft, bank.slice(0, -1), groups),
+    { ...change, indices: [2, 3, 4, 1, 0], to: 'register' });
+  assert.equal(fit(lesson, draft, [...bank, 'checkout'], groups), null);
+  assert.equal(fit(lesson, draft.replace('checkout', 'cashier'), bank, groups), null);
+  assert.deepEqual(fit(lesson, draft.replace('checkout', 'cash register'), [...bank.slice(1), 'checkout'], groups),
+    { indices: [1, 2, 3, 0, 5], from: 'cash register', to: 'checkout', term: 'cassa' });
+  // Do not replace just “register” and leave “cash checkout” in the answer.
+  assert.equal(fit(lesson, 'cash register', ['cash checkout'], groups), null);
+});
+
+test('competing meanings must agree on whole words and the source term', () => {
+  const lesson = { ...context, prompt: 'il negozio' };
+  const group = { term: 'negozio', meanings: ['shop', 'store', 'grocery store'] };
+  assert.equal(fit(lesson, 'shop', ['store', 'bookstore'], [{ ...group, meanings: ['shop', 'store', 'bookstore'] }]), null);
+  assert.equal(fit(lesson, 'shop', ['store', 'grocery', 'book'],
+    [{ ...group, meanings: [...group.meanings, 'book store'] }]), null);
+  assert.equal(fit(lesson, 'shop', ['store', 'grocery'],
+    [group, { term: 'il negozio', meanings: ['shop', 'store'] }]), null);
+});
+
+test('overlapping definitions use the same rule in every translation direction', () => {
+  const { languages, direction } = require('../extension/hints.js');
+  const checked = new Set();
+  // Invented words isolate phrase selection from any built-in vocabulary.
+  const group = { term: 'dak', meanings: ['rem', 'lum rem', 'pis'] };
+  const change = { indices: [1, 0], from: 'pis', to: 'lum rem', term: 'dak' };
+  for (const source of languages) {
+    for (const target of languages) {
+      if (source === target) continue;
+      const { key } = direction(source, target);
+      const lesson = { source, target, prompt: 'dak' };
+      assert.deepEqual(fit(lesson, 'pis', ['rem', 'lum'], [group]), change, key);
+      checked.add(key);
+    }
+  }
+  assert.equal(checked.size, 2162);
+});
+
 test('a linked phrase can protect a learner without completing an unrelated error', () => {
   assert.equal(supports(context, 'I cannot remember where the dressing room is.', [group], bank), true);
   assert.equal(supports(context, 'the dressing', [group], bank), false);

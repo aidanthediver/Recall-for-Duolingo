@@ -1023,26 +1023,48 @@
     return null;
   }
 
-  // Keep a room name intact across tile boundaries. A theatre qualifier
-  // or another noun after “dressing” can change the sense completely.
+  // A bank may fit both "cash register" and "register". Use the whole
+  // listed phrase only when it contains every other fit for the same
+  // replacement. Independent translations still require a choice.
+  function completeMeaning(fits, lang) {
+    if (!fits.length) return null;
+    if (fits.length === 1) return fits[0];
+    const read = wordReader(lang);
+    const choices = fits.map(fit => ({ fit, words: read(fit.to).map(word => word.key) }));
+    const best = choices.reduce((a, b) => a.words.length >= b.words.length ? a : b);
+    for (const { fit, words } of choices) {
+      if (fit.term !== best.fit.term || fit.from !== best.fit.from) return null;
+      if (fit.to === best.fit.to) continue;
+      if (!words.length || words.length >= best.words.length ||
+          !best.words.some((_, i) => words.every((word, j) => best.words[i + j] === word))) return null;
+    }
+    return best.fit;
+  }
+
+  // Keep a location intact across tile boundaries. Another noun or
+  // qualifier can change the sense completely.
   const roomArticles = new Map([
     ['il camerino', 'the'], ['un camerino', 'a'], ['i camerini', 'the'], ['dei camerini', 'some']
   ]);
   const room = { equivalents: ['dressing room', 'fitting room'] };
   const rooms = { equivalents: ['dressing rooms', 'fitting rooms'] };
+  const checkout = { equivalents: ['cash register', 'register', 'checkout'] };
 
-  function changingRoom(question, answer) {
-    const source = /^(?:((?:mi scusi|scusi|scusa|scusate)(?:, ?| ))?(dov'è|dove è|dove sono) )?(.+)$/.exec(question);
-    const target = /^(?:(excuse me(?:, ?| ))?where( is|'?s| are|'?re) )?(the|a|some) (.+)$/.exec(answer);
+  function locationPhrase(question, answer) {
+    const source = /^(?:(?:(mi scusi|scusi|scusa|scusate|buongiorno)(?:, ?| ))?(dov'è|dove è|dove sono) )?(.+)$/.exec(question);
+    const target = /^(?:(?:(excuse me|good morning)(?:, ?| ))?where( is|'?s| are|'?re) )?(the|a|some) (.+)$/.exec(answer);
     if (!source || !target) return null;
-    const [, apology, where, noun] = source;
+    const [, opening, where, noun] = source;
     const [, greeting, verb, article, phrase] = target;
-    if (roomArticles.get(noun) !== article || !!apology !== !!greeting || !!where !== !!verb) return null;
+    const counter = noun === 'la cassa' && !!where;
+    if ((counter ? 'the' : roomArticles.get(noun)) !== article || !!opening !== !!greeting ||
+        (opening === 'buongiorno') !== (greeting === 'good morning') || !!where !== !!verb) return null;
     const many = noun.endsWith('camerini');
     if (where && ((where === 'dove sono') !== many || verb.endsWith('re') !== many)) return null;
-    const sense = many ? rooms : room;
+    const sense = counter ? checkout : many ? rooms : room;
     if (!sense.equivalents.includes(phrase)) return null;
-    return { index: answer.match(terms).length - 2, length: 2, sense };
+    const length = phrase.match(terms).length;
+    return { index: answer.match(terms).length - length, length, sense };
   }
 
   // The first item marks explicit assent. The remaining expressions are
@@ -1288,7 +1310,7 @@
     const garment = garmentMatch(prompt, draft, labels);
     if (garment) return garment;
     const question = sentence(prompt), answer = sentence(text);
-    const context = headwear(question, answer, !!source) || changingRoom(question, answer);
+    const context = headwear(question, answer, !!source) || locationPhrase(question, answer);
     if (!context) return null;
     const { index, length = 1, sense } = context;
     const words = [...text.matchAll(terms)];
@@ -1303,7 +1325,7 @@
     // error in the sentence is not a reason to change this word.
     const first = words[index][0].toLowerCase();
     if (labels.some(label => normalise(label).toLowerCase().match(terms)?.includes(first))) return null;
-    let result = null;
+    const fits = [];
     for (const to of sense.equivalents) {
       if (to === key) continue;
       const trial = text.slice(0, start) + to + text.slice(end);
@@ -1312,10 +1334,10 @@
         contractions: settings.contractions, grammar: false, synonyms: false
       });
       if (!indices) continue;
-      if (result) return null;
-      result = near ? { from } : { indices, from, to };
+      fits.push({ indices, from, to });
     }
-    return result;
+    const result = completeMeaning(fits, target);
+    return result && near ? { from } : result;
   }
 
   function lexicon(code) {
@@ -1667,7 +1689,7 @@
   const api = Object.freeze({
     matchBank, matchChoice, suggestBank, numberMatch, phraseMatch, typoMatch, wrongMeaning, mistakeTile, contrast,
     languageKey, wordReader, reviewWord, wordSense, agreementForms, greetingForms, meaningGroups, draftTiles,
-    literalBank: exactBank, literalChoice: exactChoice
+    literalBank: exactBank, literalChoice: exactChoice, completeMeaning
   });
   globalThis.RecallMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

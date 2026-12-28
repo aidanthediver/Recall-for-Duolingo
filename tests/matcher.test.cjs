@@ -912,6 +912,29 @@ test('va bene leaves literal wording, questions, negatives and unrelated uses al
   ]) assert.equal(wordSense(question, answer, labels, target, source, settings), null, String([question, answer]));
 });
 
+test('cassa accepts checkout in a matching location question without opening a definition', () => {
+  const prompt = 'Buongiorno, dov’è la cassa?';
+  const draft = 'Good morning, where is the checkout?';
+  const bank = ['register', 'Good', 'where', 'the', 'is', 'cash', 'morning'];
+  const answer = { indices: [1, 6, 2, 4, 3, 5, 0], from: 'checkout', to: 'cash register' };
+  for (const source of ['it-IT', '']) {
+    assert.deepEqual(wordSense(prompt, draft, bank, 'en-GB', source), answer);
+    assert.deepEqual(wordSense(prompt, 'Good morning, where’s the checkout?', bank, 'en', source), answer);
+  }
+  assert.deepEqual(wordSense(prompt, draft, ['cash register', 'where’s', 'the', 'Good morning'], 'en', 'it'),
+    { ...answer, indices: [3, 1, 2, 0] });
+  for (const [question, text, labels, source = 'it', settings] of [
+    [prompt, draft, bank, 'it', { synonyms: false }],
+    [prompt, draft, bank, 'es'], [prompt, draft, [...bank, 'checkout']],
+    [prompt, 'Good morning, where is the cashier?', bank],
+    [prompt, 'Good morning, where is a checkout?', [...bank, 'a']],
+    [prompt, 'Where is the checkout?', bank],
+    ['Buongiorno, dov’è la casa?', draft, bank],
+    ['Scusi, dov’è la cassa?', draft, bank],
+    ['Buongiorno, dov’è la cassa di legno?', draft, bank]
+  ]) assert.equal(wordSense(question, text, labels, 'en', source, settings), null, String([question, text]));
+});
+
 test('camerino accepts the complete equivalent room phrase in a location question', () => {
   const prompt = 'Scusi, dov’è il camerino?';
   const bank = ['Good', 'where', 'me', 'room', 'Excuse', 'Hello', 'fitting', 'the', 'is'];
