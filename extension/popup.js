@@ -11,11 +11,49 @@
   const status = byId('status');
   const list = byId('edits');
   const clearHints = byId('clear-hints');
-  const fields = ['from', 'to', 'before', 'after'];
+  const fields = ['from', 'to', 'before', 'after', 'source', 'target', 'scope'];
   const same = (a, b) => a && fields.every(field => a[field] === b[field]);
+  const tabs = ['typing', 'matching', 'learning'].map(name => byId('tab-' + name));
+  const pageSize = 3;
+  let page = 0;
   let displayed;
   let deleting = false;
   let statusTimer;
+
+  function showHistoryPage(open) {
+    byId('preferences').hidden = open;
+    byId('history').hidden = !open;
+  }
+
+  function activate(index) {
+    showHistoryPage(false);
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(index === i));
+      tab.tabIndex = index === i ? 0 : -1;
+      byId(tab.getAttribute('aria-controls')).hidden = index !== i;
+      byId('tip').children[i].hidden = index !== i;
+    });
+    tabs[index].focus();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activate(index));
+    tab.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 };
+      if (!Object.hasOwn(next, event.key)) return;
+      event.preventDefault();
+      activate((next[event.key] + tabs.length) % tabs.length);
+    });
+  });
+  byId('review').addEventListener('click', () => {
+    showHistoryPage(true);
+    byId('back').focus();
+  });
+  byId('back').addEventListener('click', () => {
+    showHistoryPage(false);
+    byId('review').focus();
+  });
 
   function notify(message, { persistent = false } = {}) {
     clearTimeout(statusTimer);
@@ -31,22 +69,67 @@
     if (displayed?.length === edits.length && edits.every((edit, i) => same(edit, displayed[i]))) return;
     displayed = edits;
     byId('saved').hidden = !edits.length;
-    if (!edits.length) byId('saved').open = false;
+    if (!edits.length) showHistoryPage(false);
     byId('review').textContent = 'Saved corrections (' + edits.length + ')';
+    showEdits(page);
+  }
+
+  function language(tag) {
+    try {
+      return new Intl.DisplayNames(['en-GB'], { type: 'language' }).of(tag);
+    } catch {
+      return tag;
+    }
+  }
+
+  function showEdits(number) {
+    const count = Math.max(1, Math.ceil(displayed.length / pageSize));
+    page = Math.min(count - 1, Math.max(0, number));
+    byId('pages').hidden = count < 2;
+    byId('page').textContent = 'Page ' + (page + 1) + ' of ' + count;
+    byId('previous').disabled = !page;
+    byId('next').disabled = page === count - 1;
     list.replaceChildren();
-    edits.forEach((edit, i) => {
+    displayed.slice(page * pageSize, (page + 1) * pageSize).forEach((edit, i) => {
       const phrase = word => [edit.before, word, edit.after].filter(Boolean).join(' ');
       const row = document.createElement('li');
       const label = document.createElement('span');
       label.id = 'edit-' + i;
       label.textContent = phrase(edit.from) + ' → ' + phrase(edit.to);
+      let description = label.id;
+      if (edit.source && edit.target) {
+        // Isolate each side so right-to-left corrections keep their order.
+        label.textContent = '';
+        for (const word of [edit.from, edit.to]) {
+          const part = document.createElement('bdi');
+          part.textContent = phrase(word);
+          if (word === edit.to) label.append(' → ');
+          label.append(part);
+        }
+        const direction = document.createElement('small');
+        direction.id = 'pair-' + i;
+        direction.textContent = language(edit.source) + ' → ' + language(edit.target);
+        const text = document.createElement('div');
+        text.append(direction, label);
+        row.append(text);
+        description = direction.id + ' ' + label.id;
+      } else {
+        row.append(label);
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = 'Forget';
-      button.setAttribute('aria-describedby', label.id);
+      button.setAttribute('aria-describedby', description);
       button.addEventListener('click', () => forget(edit, i));
-      row.append(label, button);
+      row.append(button);
       list.append(row);
+    });
+  }
+
+  for (const [id, step] of [['previous', -1], ['next', 1]]) {
+    byId(id).addEventListener('click', () => {
+      showEdits(page + step);
+      if (byId(id).disabled) byId(step === 1 ? 'previous' : 'next').focus();
     });
   }
 
@@ -113,6 +196,7 @@
       control.checked = values[key];
       control.disabled = false;
       control.addEventListener('change', async () => {
+        const focused = document.activeElement === control;
         control.disabled = true;
         try {
           await chrome.storage.local.set({ [key]: control.checked });
@@ -129,6 +213,7 @@
         } finally {
           control.disabled = false;
           if (key === 'hints' || key === 'personalised') showHintSettings();
+          if (focused && document.activeElement === document.body) control.focus();
         }
       });
     }

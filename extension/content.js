@@ -611,16 +611,18 @@
   // Keep a rejected draft only for this question. A learner can then either
   // retype the answer or select tiles manually. Never learn just from a click.
   function rememberAttempt(s, draft) {
-    if (!settings.learning || !store?.local || s.lang !== 'en' || matchingLanguage(s) !== 'en') return;
+    if (!settings.learning || !store?.local) return;
     if (correction?.root === s.root && correction.key === s.key) return;
     forgetAttempt();
-    correction = { root: s.root, prompt: s.prompt, key: s.key, labels: s.labels, lang: s.lang, draft };
+    const context = translationContext(s);
+    if (!context) return;
+    correction = { root: s.root, prompt: s.prompt, key: s.key, labels: s.labels, context, draft };
   }
 
   function reviewCorrection(root) {
     const c = correction;
     if (!c) return;
-    if (!settings.learning || root !== c.root || promptKey(root) !== c.prompt) return forgetAttempt();
+    if (!settings.enabled || !settings.learning || root !== c.root || promptKey(root) !== c.prompt) return forgetAttempt();
     if (!feedback()) {
       if (c.host) return forgetAttempt();
       return;
@@ -628,11 +630,12 @@
     if (c.host) return;
     if (all(document, '[data-test~="blame-incorrect"]').some(visible)) return forgetAttempt();
     // The feedback container may precede the grade by a frame.
-    if (!all(document, '[data-test~="blame-correct"]').some(visible)) return;
+    if (all(document, '[data-test~="blame-correct"]').filter(visible).length !== 1) return;
+    const lang = c.context.target;
     const selected = root.querySelector(SELECTED);
-    const answer = (selected && tiles(selected).map(el => label(el, 0, true)).join(' ')) || c.answer;
-    if (!answer || !RecallMatch.matchBank(answer, c.labels, c.lang)) return forgetAttempt();
-    const edit = RecallLearn.propose(c.draft, answer, c.lang);
+    const answer = (selected && tileText(tiles(selected), lang)) || c.answer;
+    if (!answer || !RecallMatch.literalBank(answer, c.labels, lang)) return forgetAttempt();
+    const edit = RecallLearn.propose(c.draft, answer, lang, c.context);
     c.draft = c.answer = '';
     if (!edit || settings.edits.some(e => e && Object.keys(edit).every(k => e[k] === edit[k]))) {
       return forgetAttempt();
@@ -650,7 +653,8 @@
         const data = await store.local.get({ learning: false, edits: [] });
         if (correction !== c || !data.learning || !host.isConnected) return;
         const keep = data.edits.filter(e => e && (e.from !== edit.from ||
-          e.before !== edit.before || e.after !== edit.after));
+          e.before !== edit.before || e.after !== edit.after || e.source !== edit.source ||
+          e.target !== edit.target || e.scope !== edit.scope));
         await store.local.set({ edits: [...keep.slice(-49), edit] });
         save.textContent = 'Remembered on this device';
       } catch {
@@ -1561,10 +1565,15 @@
         indices = phrase.indices;
         matchedLabels = spaced || s.labels;
       }
-      if (matchLang === 'en' && (!indices || (question && /^\s*(?:i|you|we|they)\s/i.test(draft)))) {
-        const grammar = RecallMatch.suggestBank(draft, s.labels, matchLang, question, settings);
-        const learned = !indices && settings.learning && s.lang === matchLang &&
-          RecallLearn.suggest(draft, s.labels, matchLang, settings.edits);
+      if (matchLang && (!indices || (matchLang === 'en' && question && /^\s*(?:i|you|we|they)\s/i.test(draft)))) {
+        const grammar = matchLang === 'en' && RecallMatch.suggestBank(draft, s.labels, matchLang, question, settings);
+        let learned;
+        if (!indices && settings.learning && settings.edits?.length) {
+          const direction = translationContext(s);
+          // Only pre-existing English fragments can work without a source tag.
+          const target = direction?.target || (s.lang === 'en' && matchLang === 'en' && 'en');
+          if (target) learned = RecallLearn.suggest(draft, s.labels, target, settings.edits, direction);
+        }
         const wording = grammar || learned;
         if (wording && !(grammar && learned && clean(grammar).toLowerCase() !== clean(learned).toLowerCase())) {
           indices = matchBank(wording, s.labels, matchLang, settings);
@@ -1682,7 +1691,10 @@
             }))) return;
       }
       if (correction?.root === s.root && correction.key === s.key) {
-        correction.answer = indices.map(i => matchedLabels[i]).join(' ');
+        // Do not ask to remember a rewrite supplied by Recall itself.
+        const literal = RecallMatch.literalBank(draft, matchedLabels, correction.context.target);
+        if (literal && sameWords(literal, indices)) correction.answer = draft;
+        else forgetAttempt();
       }
       if (number || phrase?.agreement || typo) {
         let text = 'Recall used “there are” because the noun is plural.';

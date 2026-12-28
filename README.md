@@ -32,12 +32,11 @@ Recall hides choices until it identifies the exercise, immediately reveals exclu
 
 ## Choose how to practise
 
-Open Recall from your browser’s extensions menu. All settings start on except **Strict vocabulary practice**, **Learn from corrections**, and **Personalised hints**.
+Open Recall from your browser’s extensions menu. Switch tabs with a click or the arrow keys. **Type from memory** turns Recall on or off from any tab. All settings start on except **Strict vocabulary practice**, **Learn from corrections**, and **Personalised hints**.
 
-- **Type from memory** enables Recall. Under **Exercise types**, choose familiar word banks, phrases with new words, and supported multiple-choice questions independently. Disabled types keep Duolingo’s controls.
-- **Prefer Duolingo’s keyboard** uses the site’s typing field when available. Enable **Accent keys** for shortcuts in supported languages. Hold **Shift** for capitals.
-- **Keep answers when switching** under **Exercise types** transfers drafts on supported translations, including Duolingo’s own keyboard. Turn it off for separate drafts.
-- With **Word hints** on, Recall can flag a word after **Check**, for example **Check “their”.** Otherwise, or when unsure, it gives a general prompt. Turning hints off pauses personalisation without deleting history. Strict practice and saved corrections work independently.
+- **Typing** lets you choose exercise types, prefer Duolingo’s keyboard, and show accent keys. Hold **Shift** for capitals. **Keep answers when switching** transfers drafts on supported translations, including Duolingo’s own keyboard.
+- **Matching** controls which variations Recall accepts and when strict practice applies.
+- **Learning** manages corrections and hints. **Word hints** can flag a word after **Check**. When unsure, Recall gives a general prompt. Turning hints off pauses personalisation without deleting history. Strict practice and saved corrections work independently.
 
 ### Answer matching
 
@@ -132,8 +131,8 @@ Recall processes exercises locally. It neither fetches lesson history nor sends 
 
 Your browser profile stores settings and two independent histories. Anyone sharing the profile shares the model.
 
-- **Learn from corrections** lets you reuse eligible English corrections. Click **Remember** after Duolingo accepts one. Manage up to 50 approved entries under **Saved corrections**.
-- With **Personalised hints** on, Recall stores up to 4,096 hashed patterns and counts. This history contains no plain-text prompts or answers. Hashing does not guarantee anonymity. Turn the setting off to pause learning and hints. **Clear hint history** removes counts and confirmed definition matches while keeping saved English corrections.
+- **Learn from corrections** works across language pairs. After Duolingo accepts a revision, click **Remember** to approve an eligible change. Recall saves a short edit, both language labels, and a hash of the prompt and draft. Reuse requires the same direction, prompt, and draft, with tiles that fit. Missing language labels or uncertain edits can prevent an offer. Older English entries still work in English. Review or forget up to 50 entries under **Learning → Saved corrections**.
+- With **Personalised hints** on, Recall stores up to 4,096 hashed patterns and counts. This history contains no plain-text prompts or answers. Hashing does not guarantee anonymity. Turn the setting off to pause learning and hints. **Clear hint history** removes counts and confirmed definition matches while keeping saved corrections.
 
 ## Help and development
 
