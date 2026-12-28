@@ -390,10 +390,12 @@ def check_exercise_settings(request, session, evaluate, wait):
     double = ('Il maglione è bianco.', ['the', 'sweater', 'is', 'white'],
               'The t-shirt is black', 'The sweater is white.')
     colour = (double[0], ['white', 'is', 'sweater', 'the'], 'The sweater is black', double[3])
+    price = ('No, il vestito è caro!', ['No', 'the', 'dress', 'is', 'expensive'],
+             'no the dress is yellow', 'No, the dress is expensive!')
     for badge, mode, sample in [('PREVIOUS MISTAKE', 'bank', sweater), ('NEW WORD', 'guided', sweater),
                                 ('PREVIOUS MISTAKE', 'bank', shirt), ('PREVIOUS MISTAKE', 'bank', hat),
                                 ('PREVIOUS MISTAKE', 'bank', double), ('PREVIOUS MISTAKE', 'bank', colour),
-                                ('NEW WORD', 'guided', size)]:
+                                ('PREVIOUS MISTAKE', 'bank', price), ('NEW WORD', 'guided', size)]:
         evaluate(f"fixture.practice('{badge}', {json.dumps(sample)})")
         if sample == colour:
             # The open definition carries the answer language, while the
@@ -406,6 +408,21 @@ def check_exercise_settings(request, session, evaluate, wait):
                 token.append(hint);
                 line.replaceChildren('Il ', token, ' è bianco.');
             })()""")
+        if sample == price:
+            evaluate("""(() => {
+                const line = fixture.root.querySelector('[data-test="hint-sentence"]');
+                const token = fixture.make('span', 'hint-token', 'caro');
+                token.lang = 'it';
+                token.tabIndex = 0;
+                const tip = fixture.make('span', 'hint-tooltip');
+                tip.role = 'tooltip';
+                tip.id = 'caro-tip';
+                tip.lang = 'en';
+                tip.append(fixture.make('span', 'hint-translation', 'expensive'));
+                token.setAttribute('aria-describedby', tip.id);
+                token.append(tip);
+                line.replaceChildren('No, il vestito è ', token, '!');
+            })()""")
         for strict in (False, True):
             enabled = json.dumps(strict)
             evaluate(f"""chrome.storage.local.set(Object.fromEntries(Array.from(
@@ -413,6 +430,9 @@ def check_exercise_settings(request, session, evaluate, wait):
             wait(f"""fixture.host?.dataset.recall === '{mode}' &&
                 document.querySelector('#strict').checked === {enabled} &&
                 !document.querySelector('[role=switch]:not(#strict):not(:checked)')""")
+            if sample == price:
+                evaluate("""fixture.root.querySelector('[data-test="hint-token"]').focus();
+                    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
             if sample == colour and strict:
                 evaluate("""fixture.edit('The sweater is blaxx');
                     fixture.ui.querySelector('textarea').focus()""")
@@ -436,10 +456,13 @@ def check_exercise_settings(request, session, evaluate, wait):
                 wait('fixture.skips || fixture.picked || !!fixture.message')
                 if evaluate('fixture.skips || fixture.picked || fixture.field.readOnly'):
                     raise SystemExit(f'Strict practice acted while switched off for {sample[0]}')
+                if sample == price and evaluate('fixture.message') != 'Check “yellow”.':
+                    raise SystemExit('The price error should give a word hint with strict practice off')
         wait('fixture.skips && fixture.host?.hasAttribute("data-recall-graded")')
         # A delayed fallback must not unlock the answer after the grade arrives.
         time.sleep(1.3)
-        if not evaluate("""fixture.skips === 1 && !fixture.picked && !fixture.continued &&
+        if evaluate('fixture.feedback.textContent') != sample[3] or not evaluate("""fixture.skips === 1 &&
+            !fixture.picked && !fixture.continued &&
             fixture.field.readOnly && fixture.field.value === fixture.draft && !fixture.message &&
             fixture.next.textContent === 'Continue' && !fixture.next.disabled &&
             [fixture.field, fixture.feedback, fixture.next].every(el =>
@@ -543,6 +566,13 @@ def check_exercise_settings(request, session, evaluate, wait):
             wait(changed)
         elif evaluate(changed):
             raise SystemExit('An untrusted or incorrect answer trained the model')
+
+    for draft in ('No the dress is expensive', 'no the dress is eexpensive'):
+        lesson(price[0], ' '.join(price[1]))
+        check(draft)
+        if evaluate('fixture.checks') != ['No the dress is expensive']:
+            raise SystemExit(f'The price answer did not reach Check exactly once: {draft}')
+    print('Strict practice distinguished a wrong meaning from a valid price answer and a typo')
 
     for trusted, verdict in [(False, 'correct'), (True, 'incorrect'), (True, 'correct'), (True, 'correct')]:
         lesson('La tazza è qui.', 'the cup is here')
