@@ -23,7 +23,7 @@
   const PICKED = '[aria-checked="true"],[aria-selected="true"],[aria-pressed="true"]';
   const defaults = {
     enabled: true, native: true, syncDrafts: true, accents: true, learning: false, strict: false, edits: [],
-    accentKey: '`', accentSize: 32,
+    accentKey: '`', accentSize: 32, voice: false,
     translations: true, guided: true, choices: true, hints: true,
     contractions: true, typos: true, grammar: true, synonyms: true,
     personalised: false, hintModel: [], hintGeneration: '', hintEpoch: ''
@@ -2148,6 +2148,23 @@
     mount(d, next, old);
   }
 
+  let voice;
+
+  function voiceTarget() {
+    if (!settingsReady || !settings.enabled || settings.voice !== true) return null;
+    const field = current?.input || nativeKeys?.field;
+    const root = current?.root || field?.closest(ROOT);
+    if (!visible(field) || !root || !visible(root) || field.closest('[inert],[aria-hidden="true"]')) return null;
+    const code = RecallMatch.languageKey(current?.lang || nativeKeys?.lang).split('-')[0];
+    const language = code === 'fil' ? 'tl' : code === 'jv' ? 'jw' : code;
+    const ready = current ? !current.busy && !current.graded && !current.submitted && isCurrent(current) :
+      !keepChoices(root) && !feedback() && all(document, ROOT).filter(visible).length === 1;
+    return {
+      field, language, native: !current, question: promptKey(root), space: tileSpacing(language),
+      editable: ready && editable(field) && !all(document, '[aria-modal="true"]').some(visible)
+    };
+  }
+
   function schedule() {
     if (scheduled) return;
     scheduled = true;
@@ -2158,6 +2175,13 @@
         clearPending();
         if (current) reveal(current);
         console.warn('Recall left the lesson controls available.', error.name);
+      }
+      if (settings.enabled && settings.voice === true) {
+        voice ??= RecallVoice.create(voiceTarget);
+        voice.sync();
+      } else if (voice) {
+        voice.destroy();
+        voice = null;
       }
     });
   }

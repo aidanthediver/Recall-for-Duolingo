@@ -11,7 +11,7 @@ const manifest = JSON.parse(source('manifest.json'));
 test('all manifest assets exist and scripts load in the required order', () => {
   assert.equal(manifest.manifest_version, 3);
   const spec = manifest.content_scripts[0];
-  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'accents.js', 'content.js']);
+  assert.deepEqual(spec.js, ['vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'accents.js', 'voice.js', 'content.js']);
   const files = [...spec.js, ...spec.css, ...Object.values(manifest.icons), manifest.action.default_popup];
   for (const file of files) assert.ok(existsSync(path.join(base, file)), file);
   for (const match of source('popup.html').matchAll(/(?:src|href)="([^"]+)"/g)) {
@@ -19,11 +19,13 @@ test('all manifest assets exist and scripts load in the required order', () => {
   }
 });
 
-test('scope is limited to Duolingo learner sites and local settings', () => {
-  assert.deepEqual(manifest.permissions, ['storage']);
+test('scope is limited to Duolingo learner sites, local settings and offscreen voice input', () => {
+  assert.deepEqual(manifest.permissions, ['storage', 'offscreen']);
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.equal(manifest.background, undefined);
+  assert.deepEqual(manifest.background, { service_worker: 'voice-service.js' });
+  assert.equal(manifest.content_security_policy.extension_pages,
+    "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; worker-src 'self'");
   assert.equal(manifest.content_scripts.length, 1);
   const [lesson] = manifest.content_scripts;
   // Site language links on www.duolingo.com and www.duolingo.cn, in display order.
@@ -35,7 +37,7 @@ test('scope is limited to Duolingo learner sites and local settings', () => {
     ...locales.split(' ').map(code => `https://${code}.duolingo.com/*`)
   ].sort());
   assert.equal(lesson.run_at, 'document_start');
-  for (const file of ['content.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js', 'adaptive.js', 'glossary.js', 'definitions.js', 'accents.js', 'popup.js']) {
+  for (const file of [...lesson.js, 'voice-service.js', 'listen.js', 'capture.js', 'segment.js', 'microphone.js', 'popup.js']) {
     assert.doesNotMatch(source(file), /\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage)\b/);
   }
 });

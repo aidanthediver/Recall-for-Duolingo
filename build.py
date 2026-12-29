@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 from zipfile import ZipFile, ZipInfo
+from prepare_voice import VENDOR_FILES, prepare
 
 ROOT = Path(__file__).resolve().parent
 EXTENSION = ROOT / 'extension'
@@ -13,12 +14,15 @@ RUNTIME = (
     'manifest.json', 'content.css', 'content.js', 'popup.css', 'popup.html',
     'popup.js', 'vocabulary.js', 'matcher.js', 'learning.js', 'hints.js',
     'adaptive.js', 'glossary.js', 'definitions.js', 'accents.js',
+    'voice.js', 'voice-service.js', 'microphone.html', 'microphone.js',
+    'listen.html', 'listen.js', 'capture.js', 'segment.js', 'transcribe.js', *VENDOR_FILES,
     'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png',
 )
 SOURCE = (
     *(f'extension/{name}' for name in RUNTIME),
     'README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
-    'icon.svg', 'build.py',
+    'icon.svg', 'build.py', 'prepare_voice.py',
+    'tests/capture.test.cjs', 'tests/voice-engine.test.cjs', 'tests/voice.test.cjs',
     'tests/extension.test.cjs', 'tests/popup.test.cjs', 'tests/browser_check.py',
     'tests/matcher.test.cjs', 'tests/learning.test.cjs', 'tests/hints.test.cjs',
     'tests/accents.test.cjs', 'tests/adaptive.test.cjs', 'tests/glossary.test.cjs', 'tests/context.test.cjs', 'tests/test_build.py',
@@ -59,7 +63,7 @@ def demo():
     for src in ('../extension/vocabulary.js', '../extension/matcher.js',
                 '../extension/learning.js', '../extension/hints.js',
                 '../extension/adaptive.js', '../extension/glossary.js', '../extension/definitions.js',
-                '../extension/accents.js', '../extension/content.js', 'browser.js'):
+                '../extension/accents.js', '../extension/voice.js', '../extension/content.js', 'browser.js'):
         source = read(Path('tests') / src)
         if src == 'browser.js':
             # Keep the interactive examples without running the browser test suite.
@@ -72,6 +76,7 @@ def demo():
 
 
 def build(out):
+    prepare()
     version = json.loads(read('extension/manifest.json'))['version']
     if not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version):
         raise ValueError('Expected a major.minor.patch version in the manifest')

@@ -318,6 +318,38 @@ def check_native_accents(request, session, evaluate, wait):
 
 
 def check_exercise_settings(request, session, evaluate, wait):
+    def check_voice_button(field):
+        # Never send a trusted microphone click or request permission.
+        mic = f"{field}.nextElementSibling?.matches('[data-recall-mic]')"
+        if evaluate(mic):
+            raise SystemExit('Voice controls appeared before opting in')
+        evaluate("document.querySelector('#voice').click()")
+        wait(f"{mic} && !document.querySelector('#voice').disabled")
+        if not evaluate(f"""(async () => {{
+            const host = {field}.nextElementSibling;
+            const ui = chrome.dom.openOrClosedShadowRoot(host);
+            const button = ui.querySelector('button');
+            const paused = () => button.matches(':enabled[aria-pressed=false]') &&
+                button.checkVisibility() && button.getAttribute('aria-label') === 'Start voice input' &&
+                ui.querySelector('[role=status]').textContent === 'Start voice input';
+            if (!paused()) return false;
+            button.click();
+            const contexts = await chrome.runtime.getContexts({{contextTypes: ['OFFSCREEN_DOCUMENT']}});
+            return paused() && !contexts.length;
+        }})()"""):
+            raise SystemExit('Enabling voice mode or a synthetic click did not leave the microphone idle')
+        evaluate("document.querySelector('#voice').click()")
+        wait(f"!{mic} && !document.querySelector('#voice').disabled")
+
+    # Exercise the installed speech runtime offline, without loading a model.
+    if not evaluate("""(async () => {
+        const {pipeline} = await import(chrome.runtime.getURL('vendor/transformers.min.js'));
+        const wasm = await fetch(chrome.runtime.getURL('vendor/ort-wasm-simd-threaded.jsep.wasm'));
+        return typeof pipeline === 'function' && wasm.ok &&
+            (await WebAssembly.compile(await wasm.arrayBuffer())) instanceof WebAssembly.Module;
+    })()"""):
+        raise SystemExit('The installed speech runtime could not load')
+
     # Run the installed scripts against a synthetic exercise in this temporary
     # extension page. The popup and exercise share Chrome's real local storage.
     evaluate("""(async () => {
@@ -365,6 +397,8 @@ def check_exercise_settings(request, session, evaluate, wait):
     for enabled in (True, False):
         evaluate("document.querySelector('#translations').click()")
         wait("!!fixture.host && !document.querySelector('#translations').disabled")
+        if enabled:
+            check_voice_button("fixture.ui.querySelector('textarea')")
         evaluate("fixture.edit('il merqato è qui')")
         if evaluate("fixture.message"):
             raise SystemExit('A word hint appeared before Check')
@@ -407,6 +441,8 @@ def check_exercise_settings(request, session, evaluate, wait):
     })()""")
     evaluate("document.querySelector('#translations').click()")
     wait("!document.querySelector('#translations').disabled")
+    check_voice_button('fixture.field')
+    print('Checked the speech runtime and idle voice controls in both answer fields')
     check_native_accents(request, session, evaluate, wait)
     evaluate("fixture.field.value = 'il mercato'; fixture.toggle.click()")
     wait("fixture.bank.isConnected && !fixture.host")
@@ -753,7 +789,7 @@ def check_popup(request, folder, profile):
     extension = request('Extensions.loadUnpacked', path=str(folder))['id']
     url = f'chrome-extension://{extension}/popup.html'
     options = ['translations', 'guided', 'choices', 'syncDrafts', 'contractions', 'typos', 'grammar', 'synonyms']
-    defaults = dict(enabled=True, native=True, accents=True, strict=False, learning=False, hints=True,
+    defaults = dict(enabled=True, voice=False, native=True, accents=True, strict=False, learning=False, hints=True,
                     personalised=False, **dict.fromkeys(options, True))
 
     def evaluate(expression):
@@ -780,7 +816,7 @@ def check_popup(request, folder, profile):
         })()""")
 
     panels = {
-        'typing': ['native', 'accents', 'syncDrafts', 'translations', 'guided', 'choices'],
+        'typing': ['voice', 'native', 'accents', 'syncDrafts', 'translations', 'guided', 'choices'],
         'matching': ['contractions', 'typos', 'grammar', 'synonyms', 'strict'],
         'learning': ['learning', 'hints', 'personalised'],
     }
@@ -843,6 +879,12 @@ def check_popup(request, folder, profile):
         if evaluate('document.activeElement.id') != 'tab-' + name:
             raise SystemExit(f'{key} did not move focus to the {name} tab')
         check_tab(name)
+    for enabled in (True, False):
+        evaluate("document.querySelector('#voice').click()")
+        wait("!document.querySelector('#voice').disabled")
+        if evaluate("chrome.storage.local.get(null)") != {'voice': enabled}:
+            raise SystemExit('The voice switch should save only the preference')
+        check_tab('typing')
     evaluate("document.querySelector('#accents').click()")
     wait("!document.querySelector('#accents').disabled")
     if evaluate("chrome.storage.local.get('accents')") != {'accents': False}:

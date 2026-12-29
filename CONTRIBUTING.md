@@ -10,7 +10,7 @@ Use a short-lived branch from the latest `main` and open a pull request. Explain
 
 ## Checks
 
-Use Node.js 24, Python 3.9 or later, and Chrome or Chromium. No package installation is needed.
+Use Node.js 24, Python 3.9 or later, and Chrome or Chromium. The first build downloads a pinned Transformers.js archive from npm, verifies its checksum, and extracts the browser runtime and licences. Run `python3 prepare_voice.py` to prepare an unpacked checkout without building the ZIP. Later builds reuse verified files offline.
 
 ```sh
 node --test

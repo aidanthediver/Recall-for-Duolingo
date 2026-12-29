@@ -4,7 +4,7 @@ Type translations from memory on Duolingo’s desktop website. Recall matches yo
 
 ## Install
 
-1. Extract the versioned extension ZIP from [Releases](https://github.com/aidanthediver/Recall-for-Duolingo/releases) into a permanent folder. For a source checkout, use its [extension](extension/) folder.
+1. Extract the versioned extension ZIP from [Releases](https://github.com/aidanthediver/Recall-for-Duolingo/releases) into a permanent folder. For a source checkout, run `python3 prepare_voice.py` once, then use the [extension](extension/) folder.
 2. Open `brave://extensions` or `chrome://extensions` and enable **Developer mode**.
 3. Choose **Load unpacked** and select the folder containing `manifest.json`.
 4. Finish any active lesson, then refresh Duolingo. Allow site access if prompted.
@@ -32,11 +32,17 @@ Recall hides choices until it identifies the exercise, immediately reveals exclu
 
 ## Choose how to practise
 
-Open Recall from your browser’s extensions menu. Switch tabs with a click or the arrow keys. **Type from memory** turns Recall on or off from any tab. All settings start on except **Strict vocabulary practice**, **Learn from corrections**, and **Personalised hints**.
+Open Recall from your browser’s extensions menu. Switch tabs with a click or the arrow keys. **Type from memory** turns Recall on or off from any tab. **Voice mode**, **Strict vocabulary practice**, **Learn from corrections**, and **Personalised hints** start off.
 
 - **Typing** lets you choose exercise types, prefer Duolingo’s keyboard, and customise accents. **Keep answers when switching** transfers drafts on supported translations, including Duolingo’s own keyboard.
 - **Matching** controls which variations Recall accepts and when strict practice applies.
 - **Learning** manages corrections and hints. **Word hints** can flag a word after **Check**. When unsure, Recall gives a general prompt. Turning hints off pauses personalisation without deleting history. Strict practice and saved corrections work independently.
+
+### Speak an answer
+
+Enable **Typing → Voice mode** to show a microphone beside supported answer boxes. Press it to start. On first use, grant Recall microphone access, return to the lesson, and press the mic again. Wait for **Listening**, then speak in the answer language. Pause briefly between phrases. Review the draft before pressing **Check**.
+
+Listening carries across exercises in the same tab. Recall mutes the mic during detected lesson audio, in background tabs, and while grading. Press **Pause** to stop and discard unfinished speech. Your draft stays editable. Press the mic to resume. Reloading the page stops the session.
 
 ### Type accents
 
@@ -138,6 +144,8 @@ Known word-order differences affect how much evidence a hint needs. Unknown patt
 ## Privacy
 
 Recall processes exercises locally. It neither fetches lesson history nor sends training data to a server. Drafts and visible definitions stay in memory for the current exercise. Duolingo and other extensions may see your input.
+
+Voice mode uses an offscreen extension page to run [Whisper Base](https://huggingface.co/onnx-community/whisper-base) locally. The first start downloads about 80 MB of model data from Hugging Face for the browser to cache. Recall never uploads or saves recordings. Recognition can mishear words, and language coverage varies.
 
 Your browser profile stores settings and two independent histories. Anyone sharing the profile shares the model.
 

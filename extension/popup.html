@@ -31,8 +31,14 @@
   </nav>
   <main>
     <section id="typing" role="tabpanel" aria-labelledby="tab-typing">
-      <h2>Keyboard</h2>
       <div class="group">
+        <label>
+          <span>
+            <span id="voice-label">Voice mode</span>
+            <small id="voice-help">Use the mic by your answer to start or pause. Listening continues across exercises.</small>
+          </span>
+          <input type="checkbox" id="voice" role="switch" aria-labelledby="voice-label" aria-describedby="voice-help" disabled>
+        </label>
         <label>
           Prefer Duolingo’s keyboard
           <input type="checkbox" id="native" role="switch" checked disabled>
@@ -72,7 +78,7 @@
             </select>
           </label>
         </div>
-        <small id="accent-help">In either text box, press the shortcut after a letter to cycle accents (e → è → é).</small>
+        <small id="accent-help">Press the shortcut after a letter (e → è → é).</small>
       </div>
       <h2>Exercise types</h2>
       <div class="group">

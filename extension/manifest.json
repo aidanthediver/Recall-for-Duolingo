@@ -3,7 +3,11 @@
   "name": "Recall for Duolingo",
   "version": "1.1.0",
   "description": "Type answers from memory during practice and keep the choices visible when Duolingo introduces new words.",
-  "permissions": ["storage"],
+  "permissions": ["storage", "offscreen"],
+  "background": { "service_worker": "voice-service.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; worker-src 'self'"
+  },
   "icons": {"16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png"},
   "action": {
     "default_title": "Recall for Duolingo",
@@ -31,7 +35,7 @@
       "https://vi.duolingo.com/*", "https://zs.duolingo.com/*"
     ],
     "css": ["content.css"],
-    "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "accents.js", "content.js"],
+    "js": ["vocabulary.js", "matcher.js", "learning.js", "hints.js", "adaptive.js", "glossary.js", "definitions.js", "accents.js", "voice.js", "content.js"],
     "run_at": "document_start"
   }]
 }

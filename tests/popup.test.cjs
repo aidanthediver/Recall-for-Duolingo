@@ -25,7 +25,7 @@ async function openPopup(fail, initial = {}) {
       focus() { this.focused = true; }
     };
   }
-  for (const key of ['status', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved',
+  for (const key of ['status', 'voice', 'native', 'enabled', 'accents', 'strict', 'learning', 'edits', 'saved',
     'tab-typing', 'tab-matching', 'tab-learning', 'typing', 'matching', 'learning-panel', 'preferences', 'tip',
     'review', 'history', 'back', 'pages', 'previous', 'next', 'page',
     'forget-all', 'hints', 'personalised', 'paused', 'clear-hints', ...options]) {
@@ -67,6 +67,20 @@ test('toolbar loads saved preferences and saves only the changed setting', async
   await controls.accents.change();
   assert.deepEqual(writes, [{ accents: false }]);
   assert.equal(controls.accents.disabled, false);
+});
+
+test('voice mode is opt-in and saves only the preference for showing the microphone', async () => {
+  const { controls, writes, values } = await openPopup(false);
+  assert.equal(controls.voice.checked, false);
+  assert.equal(controls.voice.disabled, false);
+  controls.voice.checked = true;
+  await controls.voice.change();
+  assert.deepEqual(writes, [{ voice: true }]);
+  const reopened = await openPopup(false, values);
+  assert.equal(reopened.controls.voice.checked, true);
+  reopened.changed({ voice: {} }, 'local');
+  assert.equal(reopened.controls.voice.checked, false);
+  assert.deepEqual(reopened.writes, []);
 });
 
 test('the accent shortcut and button size persist independently of button visibility', async () => {
