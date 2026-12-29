@@ -2190,6 +2190,12 @@
   // without cancelling ordinary typing, IME composition, or Tab navigation.
   function handleKey(event) {
     const s = current;
+    // Let the focused mic button handle activation without also checking the answer.
+    if (voice && (event.key === 'Enter' || event.key === ' ') &&
+        event.target?.hasAttribute?.('data-recall-mic')) {
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!settings.enabled || cycleAccent(event, s) || ((!s || s.graded) && !enterHeld)) return;
     const inside = s && (event.composedPath().includes(s.host) || (s.dock && event.composedPath().includes(s.dock)));
     const enter = event.key === 'Enter';

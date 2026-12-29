@@ -333,11 +333,19 @@ def check_exercise_settings(request, session, evaluate, wait):
                 button.checkVisibility() && button.getAttribute('aria-label') === 'Start voice input' &&
                 ui.querySelector('[role=status]').textContent === 'Start voice input';
             if (!paused()) return false;
+            let leaked = false;
+            const pageShortcut = () => {{ leaked = true; }};
+            document.addEventListener('keydown', pageShortcut);
+            for (const key of ['Enter', ' ']) {{
+                button.dispatchEvent(new KeyboardEvent('keydown', {{key, bubbles: true, composed: true}}));
+            }}
+            document.removeEventListener('keydown', pageShortcut);
+            if (leaked) return false;
             button.click();
             const contexts = await chrome.runtime.getContexts({{contextTypes: ['OFFSCREEN_DOCUMENT']}});
             return paused() && !contexts.length;
         }})()"""):
-            raise SystemExit('Enabling voice mode or a synthetic click did not leave the microphone idle')
+            raise SystemExit('The microphone failed its idle state or keyboard shortcut checks')
         evaluate("document.querySelector('#voice').click()")
         wait(f"!{mic} && !document.querySelector('#voice').disabled")
 
