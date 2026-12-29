@@ -110,9 +110,10 @@ label { font-weight: 650; cursor: pointer; justify-content: space-between; gap: 
   border-top: 1px solid var(--line);
 }
 small { display: block; font-weight: 450; margin-top: 2px }
+#typing { padding-top: 8px }
 #typing h2 { margin-block: 8px 4px }
 #typing .note { margin-top: 5px }
-#typing .group > label { min-height: 36px; padding-block: 6px }
+#typing .group > label { min-height: 33px; padding-block: 5px }
 .accent-options {
   display: grid;
   grid-template-columns: 1.25fr 1fr;

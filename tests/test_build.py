@@ -28,6 +28,11 @@ class BuildTests(unittest.TestCase):
         asset = self.out / f"Recall-for-Duolingo-v{manifest['version']}.zip"
         expected = ['manifest.json', manifest['action']['default_popup'], 'popup.css', 'popup.js']
         expected.extend(manifest['icons'].values())
+        expected.extend([manifest['background']['service_worker'], 'listen.html', 'listen.js',
+                         'capture.js', 'segment.js', 'transcribe.js', 'microphone.html', 'microphone.js',
+                         'vendor/transformers.min.js', 'vendor/ort-wasm-simd-threaded.jsep.mjs',
+                         'vendor/ort-wasm-simd-threaded.jsep.wasm', 'vendor/transformers.LICENSE',
+                         'vendor/onnxruntime.LICENSE'])
         for script in manifest['content_scripts']:
             expected.extend(script['css'] + script['js'])
         with ZipFile(asset) as archive:

@@ -2,7 +2,7 @@
 
 (async () => {
   const defaults = {
-    enabled: true, native: true, syncDrafts: true, accents: true, accentKey: '`', accentSize: 32,
+    enabled: true, voice: false, native: true, syncDrafts: true, accents: true, accentKey: '`', accentSize: 32,
     translations: true, guided: true, choices: true,
     contractions: true, typos: true, grammar: true, synonyms: true,
     learning: false, strict: false, hints: true, personalised: false

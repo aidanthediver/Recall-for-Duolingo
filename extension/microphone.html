@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Microphone access | Recall</title>
+<style>
+  :root { color-scheme: light dark }
+  body { margin: 0; display: grid; min-height: 100vh; place-items: center; font: 16px/1.55 system-ui, sans-serif }
+  main { max-width: 27rem; padding: 26px }
+  h1 { font-size: 1.55rem; line-height: 1.25 }
+  button { background: #007e80; color: white; border: 0; border-radius: 12px; padding: 12px 18px; font: inherit; font-weight: 650; cursor: pointer }
+</style>
+<main>
+  <img width="48" height="48" src="icons/48.png" alt="Recall">
+  <h1>Speak your answers in Recall</h1>
+  <p>Allow microphone access for a brief permission check. Recall stops the microphone immediately. Return to your lesson and press the mic to start listening.</p>
+  <p>The first use downloads about 80 MB from Hugging Face. Speech stays on this device. Duolingo sees the text you enter.</p>
+  <button type="button">Allow microphone access</button>
+  <p role="status"></p>
+</main>
+<script src="microphone.js"></script>
+</html>
